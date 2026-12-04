@@ -1,6 +1,7 @@
 # ==============================================================================
 # 03_msViper_Paper.R
-# msVIPER je Kohorte/Subtyp + Cox-msVIPER. Input: exprData/, ARACNe/ (aus 01). Output: VIPER/, msviper_big
+# msVIPER je Kohorte/Subtyp, Cox-msVIPER, GS-Kohortenvergleich, BRCA (Fig. 7).
+# Input: exprData/ (aus 01), rawData/regulons. Output: VIPER/, msviper_big
 # ==============================================================================
 source("paper/00_Setup.R")
 source("paper/02_Functions_Paper.R")
@@ -151,30 +152,50 @@ msVIPER_by_subtypeTCGA <- setNames(lapply(subtypes, function(st) {
 }), subtypes)
 saveRDS(msVIPER_by_subtypeTCGA, file = file.path(PATHS$msviper_big, "msVIPER_by_subtypeTCGA.rds"))
 
-
-
-
-
-
-
-meta_combined <- calculate_meta_score(meta_GS, meta_Cox)
-library(ggplot2)
-# Plot highlighting your 6 candidate genes (or leave highlight_genes = NULL for top 10)
-myGenes <- c("ZCCHC24", "ZEB1", "BNC2", "GRHL2", "IRF6", "HNF1A")
-meta_combined <- calculate_meta_score(meta_GS, meta_Cox, name1 = "GS", name2 = "Survival")
-
-# Plot Top 6 Activated + Top 6 Repressed in black font
-plot_mr_quadrant(
-        meta_df         = msTOP_GS,
-        name1           = "GS",
-        name2           = "Survival",
-        top_n_activated = 5,
-        top_n_repressed = 5,
-        highlight_genes = myGenes
-        
+# 4. GS vs. Rest je Kohorte (Kohortenvergleich; Basis für meta_GS, u. a. Fig. 7)----
+#    Hinweis: Yonsei hier mit ACRG-Regulon (wie im ursprünglichen Lauf).
+regulon_list_GS <- list(TCGA = regT, ACRG = regA, Yonsei = regA, Singapore = regT)
+msVIPER_GS <- run_msviper_cohorts_parallel(
+        eset_list      = dset_list,
+        regulon_list   = regulon_list_GS,
+        subtype_col    = "subtypeTCGA",
+        target_subtype = "GS",
+        per            = 1000
 )
+saveRDS(msVIPER_GS, file.path(PATHS$viper, "msVIPER_GS_cohorts.rds"))
 
+# 5. TCGA-BRCA: msVIPER je Histologie x PAM50 + Cox-msVIPER (Fig. 7)----------------
+BRCA_eset <- readRDS(FILES$BRCA)
+BRCA_tf   <- readRDS(FILES$regBRCA)
+pam50_or_other <- ifelse(is.na(BRCA_eset$subtypePAM50), "other",
+                         paste0("BRCA_", BRCA_eset$subtypePAM50))
+BRCA_eset$Combined_Type_Subtype <- paste(BRCA_eset$CancerType, pam50_or_other, sep = "_")
+BRCA_eset$Subtype <- pam50_or_other
 
+# 5a) Survival-Signatur: Cox je Gen (adjustiert für Alter, Geschlecht, AJCC, PAM50)
+cox_BRCA <- as.data.frame(t(apply(
+        exprs(BRCA_eset), 1, run_gene_cox,
+        surv_data   = pData(BRCA_eset),
+        time_col    = "OS_months",
+        event_col   = "OS_Status",
+        confounders = c("Age", "Sex", "AJCC", "Subtype")
+)))
+cox_Z_BRCA     <- setNames(cox_BRCA$Z, rownames(cox_BRCA))
+cox_viper_BRCA <- msviper(ges = cox_Z_BRCA[!is.na(cox_Z_BRCA)], regulon = BRCA_tf,
+                          ges.filter = FALSE, verbose = FALSE)
 
+# 5b) Subtyp-Signaturen (IDC/ILC x PAM50)
+main_types    <- c("Breast Invasive Ductal Carcinoma", "Breast Invasive Lobular Carcinoma")
+mol_subtypes  <- c("BRCA_Basal", "BRCA_LumA", "BRCA_LumB", "BRCA_Her2", "BRCA_Normal")
+target_combos <- as.vector(outer(main_types, mol_subtypes, paste, sep = "_"))
 
-
+msVIPER_BRCA <- run_msviper_subtypes_parallel(
+        eset              = BRCA_eset,
+        subtype_col       = "Combined_Type_Subtype",
+        tf_network        = BRCA_tf,
+        per               = 1000,
+        selected_subtypes = target_combos,
+        min_samples       = 20
+)
+msVIPER_BRCA <- append(msVIPER_BRCA, list(surv = cox_viper_BRCA))
+saveRDS(msVIPER_BRCA, FILES$msviper_BRCA)

@@ -22,7 +22,7 @@ for (f in list.files(ref_dir, pattern = "\\.rds$")) {
         key <- if (grepl("Sing", f)) "Sing" else if (grepl("Yonsei", f)) "Yonsei" else ""
         map <- c(legacy[[key]], setNames(colnames(pn), colnames(pn)))
         for (v in colnames(pn)) {
-                rv <- map[[v]]
+                rv <- if (v %in% colnames(pr)) v else map[[v]]
                 if (!rv %in% colnames(pr)) { cat(sprintf("  %-12s fehlt in Referenz\n", v)); next }
                 a <- pn[[v]]; b <- pr[[rv]]
                 if (grepl("subtypeACRG", v)) { a <- norm_acrg(a); b <- norm_acrg(b) }

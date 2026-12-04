@@ -1,6 +1,7 @@
 # ==============================================================================
 # 04_Figures_Tables_Paper.R
-# Tabellen + Abbildungen (Fig 1-6). Input: exprData/, ARACNe/, VIPER/, msviper_big. Output: output/paperPlots.rds
+# Tabellen + Abbildungen (Tab 1, Fig 1-7). Input: exprData/, rawData/regulons, VIPER/, msviper_big.
+# Output: output/paperPlots.rds (wird von manuscript/*.qmd gelesen)
 # ==============================================================================
 source("paper/00_Setup.R")
 source("paper/02_Functions_Paper.R")
@@ -14,6 +15,8 @@ dsetA <- readRDS(FILES$ACRG)
 dsetY <- readRDS(FILES$Yonsei)
 dsetS <- readRDS(FILES$Singapore)
 library(Biobase)
+regT <- readRDS(FILES$regT)
+regA <- readRDS(FILES$regA)
 library(dplyr)
 
 #1-1 generate common clinical data and table 1 and Sankey Plot------------------
@@ -179,6 +182,13 @@ msVIPER_by_subtypeTCGA <- readRDS(file.path(PATHS$msviper_big, "msVIPER_by_subty
 msGS<-msVIPER_by_subtypeTCGA$GS
 subtypes <- c("GS", "CIN", "MSI", "EBV")
 cohort_sizes <- c(TCGA = 420, ACRG = 300, Yonsei = 357, Singapore = 192)
+myGenes <- c("ZCCHC24", "ZEB1", "BNC2", "GRHL2", "IRF6", "HNF1A")   # Kandidaten (Highlight)
+
+cox_msviper_list <- readRDS(FILES$cox_msviper)   # aus 03
+
+# GS vs. Rest je Kohorte (aus 03, Abschnitt "GS-Kohortenvergleich"); u. a. für Fig. 7
+msVIPER_GS  <- readRDS(file.path(PATHS$viper, "msVIPER_GS_cohorts.rds"))
+meta_GS     <- combine_msviper_stouffer(msVIPER_GS, cohort_sizes, min_cohorts = 3)
 
 # 3.1 GS-Analysis over 4 cohorts-------------------------------------------------
 View(msSummary_GS)
@@ -235,6 +245,132 @@ p_fig3b_final
 fig3 <- (p3a | (p3b_sub + p3b_surv)) +
         plot_layout(widths = c(1.1, 1.15)) +
         plot_annotation(tag_levels = list(c("A", "B", "")))
+
+#---------------------- Fig 3B: Geneset-Enrichment der Regulons der Kandidaten -----
+library(tidyverse)
+library(msigdbr)
+
+# 1. Extract regulon edges (positive and negative targets)
+network_edges <- imap_dfr(regT, function(tf_data, tf_name) {
+        tibble(
+                source = tf_name,
+                target = names(tf_data$tfmode),
+                Mode   = tf_data$tfmode
+        )
+})
+
+# 2. Curated gene sets: Core MSigDB Hallmarks + Gastric Epithelial C8 signatures
+core_hallmarks <- c(
+        "HALLMARK_EPITHELIAL_MESENCHYMAL_TRANSITION",
+        "HALLMARK_MYOGENESIS",
+        "HALLMARK_ANGIOGENESIS",
+        "HALLMARK_TGF_BETA_SIGNALING",
+        "HALLMARK_APICAL_JUNCTION",
+        "HALLMARK_E2F_TARGETS",
+        "HALLMARK_G2M_CHECKPOINT",
+        "HALLMARK_MITOTIC_SPINDLE",
+        "HALLMARK_MYC_TARGETS_V1"
+)
+
+gastric_c8 <- c(
+        "BUSSLINGER_GASTRIC_MATURE_PIT_CELLS",
+        "BUSSLINGER_GASTRIC_ISTHMUS_CELLS"
+)
+
+genesets_df <- bind_rows(
+        msigdbr(species = "Homo sapiens", category = "H") %>% filter(gs_name %in% core_hallmarks),
+        msigdbr(species = "Homo sapiens", category = "C8") %>% filter(gs_name %in% gastric_c8)
+) %>%
+        select(RawName = gs_name, gene = gene_symbol) %>%
+        mutate(Pathway = RawName %>%
+                       str_remove("^(HALLMARK|BUSSLINGER)_") %>%
+                       str_replace_all("_", " ") %>%
+                       str_to_title() %>%
+                       str_replace("Epithelial Mesenchymal Transition", "EMT") %>%
+                       str_replace("Tgf Beta", "TGF-β") %>%
+                       str_replace("G2m", "G2/M") %>%
+                       str_replace("E2f", "E2F") %>%
+                       str_replace("Myc Targets V1", "MYC Targets"))
+
+universe <- unique(network_edges$target)
+pw_list  <- split(genesets_df$gene, genesets_df$Pathway)
+
+# 3. Hypergeometric ORA for activated (Mode > 0) and repressed (Mode < 0) targets
+ora_res <- map_dfr(ordered_genes, function(tf) {
+        sub_edges <- network_edges %>% filter(source == tf)
+        map_dfr(c("Activated", "Repressed"), function(dir) {
+                targets <- if (dir == "Activated") {
+                        sub_edges %>% filter(Mode > 0) %>% pull(target) %>% unique()
+                } else {
+                        sub_edges %>% filter(Mode < 0) %>% pull(target) %>% unique()
+                }
+                targets <- intersect(targets, universe)
+                if (length(targets) < 5) return(NULL)
+                
+                map_dfr(names(pw_list), function(pw) {
+                        pw_genes <- intersect(pw_list[[pw]], universe)
+                        overlap  <- length(intersect(targets, pw_genes))
+                        pval     <- phyper(overlap - 1, length(pw_genes),
+                                           length(universe) - length(pw_genes),
+                                           length(targets), lower.tail = FALSE)
+                        tibble(MR = tf, Pathway = pw, Direction = dir, pval = pval)
+                })
+        })
+}) %>%
+        mutate(FDR = p.adjust(pval, method = "BH"))
+
+# 4. Select dominant direction per MR-Pathway pair and set logical order
+pw_order <- c(
+        "EMT", "Myogenesis", "Angiogenesis", "TGF-β Signaling",
+        "Apical Junction", "Gastric Mature Pit Cells", "Gastric Isthmus Cells",
+        "E2F Targets", "G2/M Checkpoint", "Mitotic Spindle", "MYC Targets"
+)
+
+plot_df <- ora_res %>%
+        group_by(MR, Pathway) %>%
+        slice_min(order_by = pval, n = 1, with_ties = FALSE) %>%
+        ungroup() %>%
+        left_join(msTOP_GS %>% select(MR, Category), by = "MR") %>%
+        mutate(
+                Signed_Score = ifelse(Direction == "Activated", -log10(FDR), log10(FDR)),
+                Signed_Score_capped = pmax(pmin(Signed_Score, 15), -15),
+                Is_Sig = FDR < 0.05,
+                MR = factor(MR, levels = rev(ordered_genes)),
+                Pathway = factor(Pathway, levels = intersect(pw_order, unique(Pathway))),
+                Category = factor(Category, levels = c("Activated / Adverse", "Repressed / Favorable"))
+        )
+
+# 5. Clean two-block dotplot
+p_fig3b_final <- ggplot(plot_df, aes(x = Pathway, y = MR)) +
+        geom_point(data = filter(plot_df, !Is_Sig),
+                   size = 1.3, color = "grey82", shape = 16) +
+        geom_point(data = filter(plot_df, Is_Sig),
+                   aes(size = pmin(-log10(FDR), 15), fill = Signed_Score_capped),
+                   shape = 21, color = "grey20", stroke = 0.5) +
+        facet_grid(Category ~ ., scales = "free_y", space = "free_y") +
+        scale_fill_gradient2(
+                low = "#2166AC", mid = "#F7F7F7", high = "#B2182B", midpoint = 0,
+                limits = c(-15, 15),
+                name = "Regulon Enrichment\nSigned -log10(FDR)\n(+ Activated | - Repressed)"
+        ) +
+        scale_size_continuous(
+                range = c(2.8, 6.8),
+                limits = c(1.3, 15),
+                breaks = c(2, 5, 10, 15),
+                name = "-log10(FDR)"
+        ) +
+        theme_minimal(base_size = 11) +
+        theme(
+                panel.border = element_rect(color = "grey40", fill = NA, linewidth = 0.6),
+                panel.grid.major = element_line(color = "grey93", linewidth = 0.35),
+                strip.background = element_rect(fill = "grey92", color = "grey40", linewidth = 0.6),
+                strip.text.y = element_text(face = "bold", size = 10, color = "black"),
+                axis.text.x = element_text(angle = 38, hjust = 1, vjust = 1, color = "black", size = 9.5),
+                axis.text.y = element_text(face = "italic", color = "black", size = 10),
+                axis.title = element_blank(),
+                panel.spacing.y = unit(0.4, "lines")
+        )
+
 
 # Variant fig3-1: including ORA of the regulon:---------------------------------
 # 1. Kompakte Legende für Panel A (ohne "Concordance"-Titel)
@@ -358,8 +494,171 @@ pca_c<- plot_cohort_pca(viper_pooled_scaled, var_name = "subtypeCGS",
 pca_a + pca_b + pca_c
 
 
-fig4a
+#-------------- Fig 4: Validierung msVIPER auf Single-Sample-VIPER (Bulk + Zelllinien) ---
+dsetCCLE  <- readRDS(FILES$CCLE)
+viperCCLE <- viper(dsetCCLE, regT, method = "scale")
+viperCCLE$tan_n
+#-----------------------------------
+library(ggplot2)
+library(dplyr)
+
+plot_gene_across_cohorts <- function(v_set,
+                                     gene_name = "ZCCHC24",
+                                     cohorts = c("TCGA", "ACRG", "Yonsei", "Singapore"),
+                                     main_col = "subtypeTCGA",
+                                     target_main = "GS",
+                                     comp_col = "subtypeCGS",
+                                     target_comp = "CGS1") {
+        
+        pd <- pData(v_set) %>%
+                mutate(NES = as.numeric(exprs(v_set)[gene_name, ])) %>%
+                filter(Cohort %in% cohorts)
+        
+        # Build 3 comparison groups per cohort: Non-GS (Others), TCGA-GS, and CGS1
+        df_plot <- bind_rows(
+                pd %>% filter(!is.na(.data[[main_col]]), .data[[main_col]] != target_main) %>% mutate(Group = "Others (non-GS)"),
+                pd %>% filter(!is.na(.data[[main_col]]), .data[[main_col]] == target_main) %>% mutate(Group = target_main),
+                pd %>% filter(!is.na(.data[[comp_col]]), .data[[comp_col]] == target_comp) %>% mutate(Group = target_comp)
+        ) %>%
+                mutate(
+                        Cohort = factor(Cohort, levels = cohorts),
+                        Group  = factor(Group, levels = c("Others (non-GS)", target_main, target_comp))
+                )
+        
+        # Compute Cliff's delta per cohort (GS vs. Others and CGS1 vs. non-CGS1)
+        calc_d <- function(x, y) {
+                wt <- wilcox.test(x, y, exact = FALSE)
+                2 * (as.numeric(wt$statistic) / (length(x) * length(y))) - 1
+        }
+        
+        stats_df <- lapply(cohorts, function(coh) {
+                sub <- pd %>% filter(Cohort == coh)
+                d_gs  <- calc_d(sub$NES[sub[[main_col]] == target_main & !is.na(sub[[main_col]])],
+                                sub$NES[sub[[main_col]] != target_main & !is.na(sub[[main_col]])])
+                d_cgs <- calc_d(sub$NES[sub[[comp_col]] == target_comp & !is.na(sub[[comp_col]])],
+                                sub$NES[sub[[comp_col]] != target_comp & !is.na(sub[[comp_col]])])
+                data.frame(
+                        Cohort = factor(coh, levels = cohorts),
+                        label  = sprintf("GS: \u03b4=%.2f\nCGS1: \u03b4=%.2f", d_gs, d_cgs)
+                )
+        }) %>% bind_rows()
+        
+        ggplot(df_plot, aes(x = Group, y = NES, fill = Group)) +
+                geom_hline(yintercept = 0, linetype = "dashed", color = "grey70", linewidth = 0.4) +
+                geom_violin(trim = FALSE, alpha = 0.8, color = "black", linewidth = 0.4, scale = "width") +
+                geom_boxplot(width = 0.16, fill = "white", outlier.shape = NA, color = "black", linewidth = 0.45) +
+                geom_text(data = stats_df, aes(x = 0.6, y = Inf, label = label),
+                          inherit.aes = FALSE, hjust = 0, vjust = 1.25, size = 2.9, fontface = "bold", lineheight = 1.05) +
+                facet_wrap(~ Cohort, nrow = 1) +
+                scale_fill_manual(values = c("Others (non-GS)" = "#2B5C8F", "GS" = "#C0392B", "CGS1" = "#D97724")) +
+                scale_y_continuous(expand = expansion(mult = c(0.05, 0.22))) +
+                labs(
+                        title = sprintf("%s Regulon Activity Across Independent Cohorts", gene_name),
+                        x     = NULL,
+                        y     = "VIPER Activity (NES)"
+                ) +
+                theme_classic(base_size = 11) +
+                theme(
+                        plot.title       = element_text(size = 11, face = "bold"),
+                        axis.text.x      = element_text(angle = 30, hjust = 1, face = "bold", color = "black", size = 9),
+                        strip.background = element_rect(fill = "grey95", color = "grey70"),
+                        strip.text       = element_text(face = "bold", size = 10),
+                        legend.position  = "none"
+                )
+}
+#------------------Correlation plots VIPER vs. MRNA Expr------------------------
+library(ggplot2)
+library(dplyr)
+library(patchwork)
+
+plot_intra_subtype_cor <- function(expr_set,
+                                   viper_set,
+                                   gene_x = "ZEB1",
+                                   gene_y = "GRHL2",
+                                   subtype_col = "subtypeTCGA",
+                                   subtype_val = "GS") {
+        
+        # Helper to extract & plot correlation for one modality (mRNA or VIPER)
+        make_cor_panel <- function(eset, label_type, point_color) {
+                pd <- Biobase::pData(eset)
+                idx <- which(!is.na(pd[[subtype_col]]) & pd[[subtype_col]] == subtype_val)
+                
+                df <- data.frame(
+                        x = as.numeric(Biobase::exprs(eset)[gene_x, idx]),
+                        y = as.numeric(Biobase::exprs(eset)[gene_y, idx])
+                ) %>% filter(!is.na(x), !is.na(y))
+                
+                ct <- cor.test(df$x, df$y, method = "pearson")
+                p_txt <- ifelse(ct$p.value < 0.001, "p < 0.001", sprintf("p = %.3f", ct$p.value))
+                stat_label <- sprintf("R = %.2f (%s)\nn = %d (%s)", ct$estimate, p_txt, nrow(df), subtype_val)
+                
+                ggplot(df, aes(x = x, y = y)) +
+                        geom_point(color = point_color, alpha = 0.65, size = 2.0) +
+                        geom_smooth(method = "lm", color = "black", fill = "grey80", linewidth = 0.8) +
+                        annotate("text", x = Inf, y = Inf, label = stat_label,
+                                 hjust = 1.08, vjust = 1.3, size = 3.2, fontface = "bold", color = "grey15") +
+                        labs(
+                                title = sprintf("%s Level", label_type),
+                                x     = sprintf("%s (%s)", gene_x, label_type),
+                                y     = sprintf("%s (%s)", gene_y, label_type)
+                        ) +
+                        theme_classic(base_size = 11) +
+                        theme(
+                                plot.title = element_text(size = 10.5, face = "bold", hjust = 0.5),
+                                axis.title = element_text(size = 9.5, color = "black"),
+                                axis.text  = element_text(size = 9, color = "black")
+                        )
+        }
+        
+        p_mrna  <- make_cor_panel(expr_set,  "mRNA Expression", "#5D6D7E")
+        p_viper <- make_cor_panel(viper_set, "VIPER Activity",  "#C0392B")
+        
+        p_mrna + p_viper
+}
+
+
+
+
+
+genes_fig4 <- c("ZCCHC24", "ZEB1", "GRHL2", "FOXM1")
+
+# Row 1 (Panel A): Pooled Bulk Cohorts (4 genes side by side)
+row_bulk <- wrap_plots(
+        lapply(genes_fig4, function(g) {
+                plot_viper_violin(viper_pooled_scaled, g, "subtypeTCGA", c("GS", "CIN", "MSI", "EBV"), "subtypeCGS", "CGS1")
+        }),
+        ncol = 4
+)
+
+# Row 2 (Panel B): CCLE Gastric Cell Lines (4 genes side by side)
+row_ccle <- wrap_plots(
+        lapply(genes_fig4, function(g) {
+                plot_viper_violin(viperCCLE, g, "tan_ntp_call", c("G-DIF", "G-INT"), "subtypeCGS", "CGS1")
+        }),
+        ncol = 4
+)
+
+# Row 3 (Panel C): Intra-GS Correlation (mRNA vs. VIPER)
+viperTCGA_direct <- viper(dsetT, regT, method = "scale")
+row_cor <- plot_intra_subtype_cor(dsetT, viper_list$TCGA, "ZCCHC24", "GRHL2", "subtypeTCGA", "GS")
+
+row_cor2 <- plot_intra_subtype_cor(dsetT, viper_list$TCGA, "ZEB1", "GRHL2", "subtypeTCGA", "GS")
+# Combine into complete Figure 4
+fig4 <- (row_bulk / row_ccle / row_cor) +
+        plot_annotation(tag_levels = list(c("A", "", "", "", "B", "", "", "", "C", "")))
+
 fig4
+
+row_bottom <- (row_cor | row_cor2)
+
+fig4a <- (row_bulk / row_ccle / row_bottom) +
+        plot_annotation(tag_levels = list(c("A", "", "", "", "B", "", "", "", "C", "", "D", "")))
+fig4a
+        
+paperPlots$fig4 <- fig4
+paperPlots$fig4a <- fig4a
+saveRDS(paperPlots, FILES$paperPlots)
+
 
 
 #--------------Fig 5. Gene specific survival------------------------------------
@@ -432,4 +731,418 @@ saveRDS(paperPlots, FILES$paperPlots)
 
 
 #--------------Fig 6. Synergy Partners of ZCCHC24-------------------------------
+# TODO: 'df_panel_b' (Ziel-Gene x Regulatoren mit tfmode, Program Epi/Mes, TCGA_Z)
+#       wird in keinem gespeicherten Skript erzeugt -> Panel B aktuell nicht reproduzierbar.
+ms_input  <- msGS$TCGA     # z. B. msGS$TCGA oder msGS$ACRG
+reg_input <- regT          # passendes Regulon: regT oder regA
+tan_file  <- FILES$tan2014
 
+# ==============================================================================
+# 1. Run Combinatorial & Synergy Analysis + Prepare Tan 2014 Signature
+# ==============================================================================
+# Test ZCCHC24 specifically against your candidate partner pool (runs in ~2 seconds!)
+msTOP_GS
+
+candidate_pool <- c(
+        "ZCCHC24",
+        "ZEB1", "BNC2", "TSHZ3", "ZFPM2", "RUNX1T1", "FOXP2",
+        "GRHL2", "SMAD9", "PGR",
+        "E2F2", "E2F7"
+)
+
+ms_comb <- msviperCombinatorial(ms_input, regulators = candidate_pool, verbose = FALSE)
+ms_syn  <- msviperSynergy(ms_comb, per = 1000, verbose = FALSE)
+
+
+# Load Tan 2014 epithelial/mesenchymal gene sets
+tan_df <- read.delim(tan_file, stringsAsFactors = FALSE)
+if ("Set" %in% colnames(tan_df)) tan_df <- subset(tan_df, Set == "Tumor")
+
+epi_genes <- unique(tan_df[apply(tan_df, 1, function(r) any(grepl("Epi", r, ignore.case = TRUE))), 1])
+mes_genes <- unique(tan_df[apply(tan_df, 1, function(r) any(grepl("Mes", r, ignore.case = TRUE))), 1])
+tan_all   <- union(epi_genes, mes_genes)
+
+sig_vec <- if (is.matrix(ms_input$signature)) ms_input$signature[, 1] else ms_input$signature
+
+# ==============================================================================
+# Panel A: Clean Partner Names + Wider X-Axis so NES Labels Never Clip
+# ==============================================================================
+syn_p <- ms_syn$es$synergy
+
+syn_clustered_df <- data.frame(
+        Pair      = names(syn_p),
+        NES       = as.numeric(ms_syn$es$nes[names(syn_p)]),
+        Size      = as.numeric(ms_syn$es$size[names(syn_p)]),
+        Synergy_P = as.numeric(syn_p),
+        FDR       = p.adjust(as.numeric(syn_p), method = "BH"),
+        stringsAsFactors = FALSE
+) %>%
+        filter(grepl("ZCCHC24", Pair), grepl("^[^-]+--[^-]+$", Pair), FDR < 0.05) %>%
+        mutate(
+                # Keep only the partner name (since ZCCHC24 is already in the title)
+                Partner     = gsub("ZCCHC24--|--ZCCHC24", "", Pair),
+                negLog10FDR = -log10(pmax(FDR, 1e-12)),
+                Module = case_when(
+                        Partner %in% c("ZEB1", "BNC2", "TSHZ3", "ZFPM2", "RUNX1T1", "FOXP2") ~ "EMT / Mesenchymal",
+                        Partner %in% c("E2F2", "E2F7")                                       ~ "Cell Cycle",
+                        Partner %in% c("GRHL2", "SMAD9", "PGR")                              ~ "Epithelial / TGF-β",
+                        TRUE                                                                 ~ "Other"
+                ),
+                Module = factor(Module, levels = c("EMT / Mesenchymal", "Epithelial / TGF-β", "Cell Cycle", "Other"))
+        ) %>%
+        arrange(Module, desc(negLog10FDR)) %>%
+        mutate(Partner = factor(Partner, levels = rev(Partner)))
+
+p6a <- ggplot(syn_clustered_df, aes(x = negLog10FDR, y = Partner, fill = Module)) +
+        geom_vline(xintercept = -log10(0.05), linetype = "dashed", color = "grey45", linewidth = 0.5) +
+        geom_col(width = 0.65, color = "black", linewidth = 0.4) +
+        geom_text(aes(label = sprintf("NES=%.2f", NES)), hjust = -0.08, size = 2.8, color = "black") +
+        facet_grid(Module ~ ., scales = "free_y", space = "free_y") +
+        scale_fill_manual(
+                values = c(
+                        "EMT / Mesenchymal"  = "#C0392B",
+                        "Epithelial / TGF-β" = "#2B5C8F",
+                        "Cell Cycle"         = "#2E8B57",
+                        "Other"              = "#7F8C8D"
+                )
+        ) +
+        scale_x_continuous(expand = expansion(mult = c(0, 0.48))) +
+        labs(
+                title = "ZCCHC24 Synergy Partners",
+                x     = expression(-log("Synergy FDR")),
+                y     = NULL
+        ) +
+        theme_classic(base_size = 11) +
+        theme(
+                plot.title       = element_text(size = 11, face = "bold"),
+                axis.text.y      = element_text(face = "bold.italic", color = "black", size = 9.5),
+                axis.text.x      = element_text(color = "black", size = 9),
+                strip.background = element_rect(fill = "grey95", color = "grey70"),
+                strip.text.y     = element_text(angle = 0, face = "bold", size = 8.5, hjust = 0),
+                panel.border     = element_rect(color = "grey80", fill = NA, linewidth = 0.4),
+                panel.spacing.y  = unit(0.4, "lines"),
+                legend.position  = "none"
+        )
+
+# ==============================================================================
+# Panel B: Shared EMT Targets + Right-Side "GS Tumor (Z)" Outcome Column
+# ==============================================================================
+mrs_quad <- c("ZCCHC24", "ZEB1", "GRHL2", "E2F2")
+
+
+# Extract regulator activity direction in GS tumor (+1 for ZCCHC24/ZEB1, -1 for GRHL2/E2F2)
+reg_signs <- sign(ms_input$es$nes[mrs_quad])
+
+df_b_left <- df_panel_b %>%
+        pivot_longer(cols = all_of(mrs_quad), names_to = "Regulator", values_to = "tfmode") %>%
+        mutate(
+                reg_dir = reg_signs[Regulator],
+                Mechanism = case_when(
+                        is.na(tfmode)                 ~ "No direct edge",
+                        reg_dir > 0 & tfmode > 0      ~ "Active induction (Target ↑)",
+                        reg_dir < 0 & tfmode < 0      ~ "De-repression (Target ↑)",
+                        reg_dir > 0 & tfmode < 0      ~ "Active repression (Target ↓)",
+                        reg_dir < 0 & tfmode > 0      ~ "Loss of activation (Target ↓)"
+                ),
+                Mechanism = factor(Mechanism, levels = c(
+                        "Active induction (Target ↑)",
+                        "De-repression (Target ↑)",
+                        "Active repression (Target ↓)",
+                        "Loss of activation (Target ↓)",
+                        "No direct edge"
+                )),
+                Regulator = factor(Regulator, levels = mrs_quad),
+                Target    = factor(Target, levels = rev(df_panel_b$Target))
+        )
+
+p6b_left <- ggplot(df_b_left, aes(x = Regulator, y = Target, fill = Mechanism)) +
+        geom_tile(color = "white", linewidth = 0.6) +
+        facet_grid(Program ~ ., scales = "free_y", space = "free_y") +
+        scale_fill_manual(
+                values = c(
+                        "Active induction (Target ↑)"   = "#B2182B",
+                        "De-repression (Target ↑)"      = "#F4A582",
+                        "Active repression (Target ↓)"  = "#2166AC",
+                        "Loss of activation (Target ↓)" = "#92C5DE",
+                        "No direct edge"                = "grey95"
+                ),
+                name = "Regulatory Mechanism"
+        ) +
+        labs(title = "Shared EMT Target Regulation", x = NULL, y = NULL) +
+        theme_classic(base_size = 11) +
+        theme(
+                plot.title       = element_text(size = 11, face = "bold"),
+                axis.text.x      = element_text(angle = 35, hjust = 1, face = "bold.italic", color = "black", size = 9.5),
+                axis.text.y      = element_text(face = "italic", color = "black", size = 8.5),
+                strip.background = element_blank(),
+                strip.text.y     = element_blank(),
+                axis.line        = element_blank(),
+                legend.key.size  = unit(0.38, "cm"),
+                legend.title     = element_text(size = 9, face = "bold"),
+                legend.text      = element_text(size = 8.5)
+        )
+
+
+# Right part: Actual expression shift (Z-score) in TCGA-GS tumors
+df_b_right <- df_panel_b %>%
+        mutate(
+                Col_Name = "GS Tumor",
+                Target   = factor(Target, levels = rev(df_panel_b$Target))
+        )
+
+max_z <- max(abs(df_b_right$TCGA_Z), na.rm = TRUE)
+
+p6b_right <- ggplot(df_b_right, aes(x = Col_Name, y = Target, fill = TCGA_Z)) +
+        geom_tile(color = "white", linewidth = 0.5) +
+        geom_text(aes(label = sprintf("%.1f", TCGA_Z)), size = 2.6, fontface = "bold", color = "black") +
+        facet_grid(Program ~ ., scales = "free_y", space = "free_y") +
+        scale_fill_gradient2(
+                low      = "#2166AC",
+                mid      = "white",
+                high     = "#B2182B",
+                midpoint = 0,
+                limits   = c(-max_z, max_z),
+                name     = "Tumor\nZ-score"
+        ) +
+        labs(title = " ", x = NULL, y = NULL) +
+        theme_classic(base_size = 11) +
+        theme(
+                axis.text.x      = element_text(angle = 35, hjust = 1, face = "bold", color = "black", size = 9.5),
+                axis.text.y      = element_blank(),
+                axis.ticks.y     = element_blank(),
+                strip.background = element_rect(fill = "grey95", color = "grey70"),
+                strip.text.y     = element_text(angle = 0, face = "bold"),
+                axis.line        = element_blank()
+        )
+
+# Combine Panel A + Panel B (left + right) cleanly
+fig6_ab <- (p6a | (p6b_left + p6b_right + plot_layout(widths = c(4, 1.15), guides = "collect"))) +
+        plot_layout(widths = c(1.15, 1.15)) +
+        plot_annotation(tag_levels = list(c("A", "B", "")))
+
+fig6_ab
+paperPlots$fig6 <- fig6_ab
+saveRDS(paperPlots, FILES$paperPlots)
+
+#--------------Fig 7. Cross-Cancer: GS-Master-Regulatoren in TCGA-BRCA------------
+BRCA_eset    <- readRDS(FILES$BRCA)
+BRCA_tf      <- readRDS(FILES$regBRCA)
+viperBRCA    <- viper(BRCA_eset, BRCA_tf, method = "scale")
+msViper_BRCA <- readRDS(FILES$msviper_BRCA)   # aus 03
+
+# ==============================================================================
+# Panel A: Side-by-Side msVIPER Heatmap (Gastric GS vs. TCGA-BRCA Subtypes)
+# ==============================================================================
+top_act <- msTOP_GS %>% filter(Category == "Activated / Adverse")   %>% slice_head(n = 7) %>% pull(MR)
+top_rep <- msTOP_GS %>% filter(Category == "Repressed / Favorable") %>% slice_head(n = 6) %>% pull(MR)
+
+
+hormone_mrs  <- intersect(c("PGR", "AR", "GRHL2", "IRF6"), meta_GS$MR)
+selected_mrs <- unique(c(top_act, hormone_mrs, top_rep))
+
+ordered_mrs <- meta_GS %>%
+        filter(MR %in% selected_mrs) %>%
+        arrange(desc(Stouffer_NES)) %>%
+        pull(MR)
+
+df_gastric <- meta_GS %>%
+        filter(MR %in% ordered_mrs) %>%
+        transmute(
+                MR      = factor(MR, levels = rev(ordered_mrs)),
+                Subtype = "Gastric GS",
+                NES     = Stouffer_NES,
+                Sig     = ifelse(FDR_at_cutoff < 0.05, "*", "")
+        )
+
+brca_map <- c(
+        "Breast Invasive Ductal Carcinoma_BRCA_LumA"   = "Ductal LumA",
+        "Breast Invasive Lobular Carcinoma_BRCA_LumA"  = "Lobular LumA",
+        "Breast Invasive Ductal Carcinoma_BRCA_LumB"   = "Ductal LumB",
+        "Breast Invasive Ductal Carcinoma_BRCA_Her2"   = "Ductal Her2",
+        "Breast Invasive Ductal Carcinoma_BRCA_Basal"  = "Ductal Basal"
+)
+
+df_brca <- lapply(names(brca_map), function(raw_name) {
+        ms_obj <- msViper_BRCA[[raw_name]]
+        if (is.null(ms_obj)) return(NULL)
+        nes_vec <- ms_obj$es$nes[ordered_mrs]
+        fdr_vec <- p.adjust(ms_obj$es$p.value, method = "BH")[ordered_mrs]
+        data.frame(
+                MR        = factor(ordered_mrs, levels = rev(ordered_mrs)),
+                Subtype   = brca_map[[raw_name]],
+                NES       = as.numeric(nes_vec),
+                Sig       = ifelse(!is.na(fdr_vec) & as.numeric(fdr_vec) < 0.05, "*", ""),
+                row.names = NULL,
+                stringsAsFactors = FALSE
+        )
+}) %>%
+        bind_rows() %>%
+        mutate(Subtype = factor(Subtype, levels = unname(brca_map)))
+
+max_g <- max(abs(df_gastric$NES), na.rm = TRUE)
+p_brca_left <- ggplot(df_gastric, aes(x = Subtype, y = MR, fill = NES)) +
+        geom_tile(color = "white", linewidth = 0.6) +
+        geom_text(aes(label = sprintf("%.1f%s", NES, Sig)), size = 2.9, fontface = "bold") +
+        scale_fill_gradient2(low = "#2B5C8F", mid = "white", high = "#C0392B", midpoint = 0,
+                             limits = c(-max_g, max_g), name = "Gastric\nNES") +
+        labs(title = "Gastric", x = NULL, y = NULL) +
+        theme_classic(base_size = 11) +
+        theme(
+                plot.title  = element_text(size = 10.5, face = "bold", hjust = 0.5),
+                axis.text.x = element_text(angle = 35, hjust = 1, face = "bold", color = "black", size = 9),
+                axis.text.y = element_text(face = "bold.italic", color = "black", size = 9),
+                axis.line   = element_blank()
+        )
+
+max_b <- max(abs(df_brca$NES), na.rm = TRUE)
+p_brca_right <- ggplot(df_brca, aes(x = Subtype, y = MR, fill = NES)) +
+        geom_tile(color = "white", linewidth = 0.6) +
+        geom_text(aes(label = sprintf("%.1f%s", NES, Sig)), size = 2.8) +
+        scale_fill_gradient2(low = "#2B5C8F", mid = "white", high = "#C0392B", midpoint = 0,
+                             limits = c(-max_b, max_b), name = "BRCA\nNES") +
+        labs(title = "TCGA-BRCA (* FDR < 0.05)", x = NULL, y = NULL) +
+        theme_classic(base_size = 11) +
+        theme(
+                plot.title   = element_text(size = 10.5, face = "bold", hjust = 0.5),
+                axis.text.x  = element_text(angle = 35, hjust = 1, face = "bold", color = "black", size = 9),
+                axis.text.y  = element_blank(),
+                axis.ticks.y = element_blank(),
+                axis.line    = element_blank()
+        )
+
+panel_brca_heat <- (p_brca_left | p_brca_right) +
+        plot_layout(widths = c(1.05, 4.3), guides = "collect")
+panel_brca_heat
+# ==============================================================================
+# Panel B: Intra-Subtype Coupling (ZCCHC24 vs ZEB1) Colored by Mammary Stemness
+# ==============================================================================
+library(Biobase)
+library(dplyr)
+library(ggplot2)
+
+plot_viper_cor <- function(eset,
+                           gene_x = "ZEB1",
+                           gene_y = "ZCCHC24",
+                           subtype_col = "subtypePAM50",
+                           subtypes = c("LumA", "Basal"),
+                           color_col = NULL,
+                           color_label = "Mammary\nStemness") {
+        
+        pd <- pData(eset)
+        
+        df <- data.frame(
+                x       = as.numeric(exprs(eset)[gene_x, ]),
+                y       = as.numeric(exprs(eset)[gene_y, ]),
+                Subtype = as.character(pd[[subtype_col]]),
+                col_val = if (!is.null(color_col)) pd[[color_col]] else NA_real_,
+                stringsAsFactors = FALSE
+        ) %>%
+                filter(!is.na(x), !is.na(y), Subtype %in% subtypes) %>%
+                mutate(Subtype = factor(Subtype, levels = subtypes))
+        
+        # Compute Pearson R and p-value per subtype
+        stats_df <- df %>%
+                group_by(Subtype) %>%
+                summarise(
+                        r = cor(x, y),
+                        p = cor.test(x, y)$p.value,
+                        n = n(),
+                        .groups = "drop"
+                ) %>%
+                mutate(
+                        p_txt = ifelse(p < 0.001, "p < 0.001", sprintf("p = %.3f", p)),
+                        label = sprintf("R = %.2f (%s)\nn = %d", r, p_txt, n)
+                )
+        
+        p <- ggplot(df, aes(x = x, y = y))
+        
+        if (!is.null(color_col)) {
+                p <- p +
+                        geom_point(aes(color = col_val), alpha = 0.8, size = 2.0) +
+                        scale_color_gradient2(low = "#2B5C8F", mid = "grey90", high = "#C0392B",
+                                              midpoint = 0, name = color_label)
+        } else {
+                p <- p + geom_point(color = "#2B5C8F", alpha = 0.65, size = 2.0)
+        }
+        
+        p +
+                geom_smooth(method = "lm", color = "black", fill = "grey80", linewidth = 0.8) +
+                geom_text(data = stats_df, aes(x = -Inf, y = Inf, label = label),
+                          inherit.aes = FALSE, hjust = -0.06, vjust = 1.25, size = 3.0, fontface = "bold", lineheight = 1.1) +
+                facet_wrap(~ Subtype, scales = "free") +
+                labs(
+                        title = sprintf("%s vs. %s Regulon Activity", gene_y, gene_x),
+                        x     = sprintf("%s VIPER Activity (NES)", gene_x),
+                        y     = sprintf("%s VIPER Activity (NES)", gene_y)
+                ) +
+                theme_classic(base_size = 11) +
+                theme(
+                        plot.title       = element_text(size = 11, face = "bold"),
+                        strip.background = element_rect(fill = "grey95", color = "grey70"),
+                        strip.text       = element_text(face = "bold", size = 10)
+                )
+}
+
+#-------------------Stem Scores-------------------------------------------------
+
+library(msigdbr)
+library(dplyr)
+
+# Fetch curated C2/C5 mammary & cancer stem cell signatures from MSigDB
+msig_c2 <- msigdbr(species = "Homo sapiens", category = "C2", subcategory = "CGP")
+
+stem_sets <- msig_c2 %>%
+        filter(gs_name %in% c(
+                "LIM_MAMMARY_STEM_CELL_UP",
+                "PECE_MAMMARY_STEM_CELL_UP",
+                "BOQUEST_STEM_CELL_UP",
+                "WONG_EMBRYONIC_STEM_CELL_CORE",
+                "MALTA_CURATED_STEMNESS_MARKERS"
+        )) %>%
+        split(x = .$gene_symbol, f = .$gs_name)
+
+# Compute z-scored single-sample signature score on BRCA_eset
+expr_brca_z <- t(scale(t(Biobase::exprs(BRCA_eset))))
+
+stem_scores_mat <- sapply(names(stem_sets), function(sig_name) {
+        genes_use <- intersect(stem_sets[[sig_name]], rownames(expr_brca_z))
+        colMeans(expr_brca_z[genes_use, , drop = FALSE], na.rm = TRUE)
+})
+
+# Check correlation with ZCCHC24 VIPER activity within Basal tumors
+basal_idx <- which(pData(viperBRCA)$subtypePAM50 == "Basal" & pData(viperBRCA)$Histology == "IDC")
+zc_basal  <- as.numeric(Biobase::exprs(viperBRCA)["ZCCHC24", basal_idx])
+
+
+# Prepare IDC subset with Stemness score
+viperBRCA_idc <- viperBRCA[, !is.na(viperBRCA$Histology) & viperBRCA$Histology == "IDC"]
+pData(viperBRCA_idc)$Stem_Score <- stem_scores_mat[colnames(exprs(viperBRCA_idc)), "LIM_MAMMARY_STEM_CELL_UP"]
+
+# 1. ZCCHC24 (Y) vs. ZEB1 (X)
+p_zeb1 <- plot_viper_cor(viperBRCA_idc, gene_x = "ZEB1", color_col = "Stem_Score")
+
+# 2. Easy swap to other partners (e.g., GRHL2, AR, PGR):
+p_grhl2 <- plot_viper_cor(viperBRCA_idc, gene_x = "GRHL2", color_col = "Stem_Score")
+p_pgr   <- plot_viper_cor(viperBRCA_idc, gene_x = "PGR",   color_col = "Stem_Score")
+
+p_zeb1
+
+fig_brca_final <- (wrap_elements(full = panel_brca_heat) | p_zeb1) +
+        plot_layout(widths = c(1.15, 1.35)) +
+        plot_annotation(tag_levels = "A")
+
+fig_brca_final
+
+
+
+
+
+
+
+
+
+
+
+
+paperPlots$fig7_BRCA <- fig_brca_final
+saveRDS(paperPlots, FILES$paperPlots)

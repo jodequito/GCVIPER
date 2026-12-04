@@ -1,18 +1,6 @@
 Warnmeldungen:
 1: Paket 'forcats' wurde unter R Version 4.6.2 erstellt 
 2: Paket 'readxl' wurde unter R Version 4.6.2 erstellt 
-
-========================================
-GCclassifier version 0.1.1
-Github page: https://github.com/Ronlee12355/GCclassifier
-Report bugs: https://github.com/Ronlee12355/GCclassifier/issues
-
-For academic usage, please run: citation('GCclassifier')
-
-This message can be suppressed by:
-  suppressPackageStartupMessages(library(GCclassifier))
-========================================
-
 1. TCGA
 2. ACRG
 3. Singapore
@@ -27,12 +15,13 @@ Transforming the input gene expression profiles into dataframe format.
 Transforming the input gene expression profiles into dataframe format.
 Transforming the input gene expression profiles into dataframe format.
 6. CGS
-  CGS CGS_TCGA.txt                 fehlende Matches: 0
-  CGS CGS_ACRG.txt                 fehlende Matches: 0
-  CGS CGS_Sing.txt                 fehlende Matches: 0
-  CGS CGS_Yon.txt                  fehlende Matches: 0
+  CGS CGS_TCGA.txt   fehlende Matches: 0
+  CGS CGS_ACRG.txt   fehlende Matches: 0
+  CGS CGS_Sing.txt   fehlende Matches: 0
+  CGS CGS_Yon.txt    fehlende Matches: 0
 7. Harmonisierung
-8. QC
+8. BRCA
+9. QC
       Variable       Level TCGA ACRG Yonsei Singapore
 1         AJCC           I   68   30     21        31
 2         AJCC          II  146   96    109        29
@@ -59,7 +48,13 @@ Transforming the input gene expression profiles into dataframe format.
 23 subtypeTCGA         MSI   81   47     44        10
 24      Lauren       mixed    0   17      0        18
 25      Lauren        <NA>    0    0    357         0
-9. Export nach paper/exprData
-  TCGA_N499_TF_network.rds     md5 2affa7113efd8c7f482789235f9a3a27
-  ACRG_N300_TF_network.rds     md5 e44df0e267b6d9b2cdf0da033acc08c0
+        Histology
+PAM50    BRCA BRCNOS IDC ILC IMMC MBC
+  Basal     1     11 153   2    0   4
+  Her2      0      2  72   3    0   1
+  LumA      0     41 315 134    9   0
+  LumB      0     13 169  11    4   0
+  Normal    0      3  20  12    0   1
+  <NA>      0      5  51  39    4   2
+10. Export nach C:/Users/Admin/AppData/Local/Temp/de2
 Fertig.

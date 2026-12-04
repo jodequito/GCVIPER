@@ -17,3 +17,7 @@ others/
 .quarto/
 *_files/
 *.html
+
+# Rohdaten der Paper-Pipeline (nur README versionieren)
+paper/rawData/**
+!paper/rawData/README.md

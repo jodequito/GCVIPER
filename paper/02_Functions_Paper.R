@@ -790,3 +790,109 @@ plot_cox_dotplot <- function(res_df,
                         panel.grid.major = element_line(color = "grey92", linewidth = 0.4)
                 )
 }
+
+
+# ---- übernommen aus scripts/00_Generic_functions.R (für Fig. 5) ----
+scan_genes_by_group <- function(viper_list, genes, split_col, 
+                                time_col = "OS_months", 
+                                status_col = "OS_Status",
+                                covariates = NULL, 
+                                method = c("median", "optimal"), 
+                                min_n = 15) {
+        method <- match.arg(method)
+        
+        all_genes_res <- lapply(genes, function(gene) {
+                
+                cohort_res <- lapply(names(viper_list), function(cohort_name) {
+                        eset <- viper_list[[cohort_name]]
+                        
+                        if (!gene %in% rownames(exprs(eset)) || !all(c(split_col, time_col, status_col) %in% names(pData(eset)))) {
+                                return(NULL)
+                        }
+                        
+                        subgroups <- sort(unique(na.omit(as.character(pData(eset)[[split_col]]))))
+                        
+                        sub_res <- lapply(subgroups, function(sg) {
+                                eset_sub <- eset[, !is.na(pData(eset)[[split_col]]) & as.character(pData(eset)[[split_col]]) == sg]
+                                if (ncol(eset_sub) < min_n) return(NULL)
+                                
+                                eset_sub <- tryCatch(
+                                        add_risk_group(eset_sub, gene = gene, method = method),
+                                        error = function(e) NULL
+                                )
+                                if (is.null(eset_sub)) return(NULL)
+                                
+                                df <- pData(eset_sub)
+                                score_col <- paste0(gene, "_score")
+                                group_col <- paste0(gene, "_group")
+                                
+                                valid_covs <- c()
+                                if (!is.null(covariates)) {
+                                        for (cov in covariates) {
+                                                if (cov %in% names(df)) {
+                                                        vals <- na.omit(df[[cov]])
+                                                        if (length(unique(vals)) >= 2 && length(vals) >= min_n) {
+                                                                valid_covs <- c(valid_covs, cov)
+                                                        }
+                                                }
+                                        }
+                                }
+                                
+                                needed_cols <- c(time_col, status_col, score_col, group_col, valid_covs)
+                                df_clean <- df[complete.cases(df[, needed_cols]), ]
+                                
+                                if (nrow(df_clean) < min_n || sum(df_clean[[status_col]] == 1) < 3) return(NULL)
+                                
+                                valid_covs <- valid_covs[sapply(valid_covs, function(c) length(unique(df_clean[[c]])) >= 2)]
+                                cov_string <- if (length(valid_covs) > 0) paste("+", paste(valid_covs, collapse = " + ")) else ""
+                                
+                                fml_cont <- as.formula(paste0("Surv(", time_col, ", ", status_col, ") ~ ", score_col, " ", cov_string))
+                                fit_cont <- tryCatch(coxph(fml_cont, data = df_clean), error = function(e) NULL)
+                                
+                                fit_bin <- NULL
+                                if (length(unique(df_clean[[group_col]])) >= 2) {
+                                        fml_bin <- as.formula(paste0("Surv(", time_col, ", ", status_col, ") ~ ", group_col, " ", cov_string))
+                                        fit_bin <- tryCatch(coxph(fml_bin, data = df_clean), error = function(e) NULL)
+                                }
+                                
+                                if (is.null(fit_cont)) return(NULL)
+                                s_cont <- summary(fit_cont)
+                                s_bin  <- if (!is.null(fit_bin)) summary(fit_bin) else NULL
+                                
+                                data.frame(
+                                        Gene            = gene,
+                                        Cohort          = cohort_name,
+                                        Subgroup        = sg,
+                                        Covariates_used = if (length(valid_covs) > 0) paste(valid_covs, collapse = ", ") else "None (univariate)",
+                                        N_total         = fit_cont$n,
+                                        N_events        = fit_cont$nevent,
+                                        HR_cont         = round(s_cont$conf.int[1, "exp(coef)"], 2),
+                                        CI_low_cont     = round(s_cont$conf.int[1, "lower .95"], 2),
+                                        CI_high_cont    = round(s_cont$conf.int[1, "upper .95"], 2),
+                                        p_cont          = signif(s_cont$coefficients[1, "Pr(>|z|)"], 3),
+                                        HR_bin          = if (!is.null(s_bin)) round(s_bin$conf.int[1, "exp(coef)"], 2) else NA_real_,
+                                        CI_low_bin      = if (!is.null(s_bin)) round(s_bin$conf.int[1, "lower .95"], 2) else NA_real_,
+                                        CI_high_bin     = if (!is.null(s_bin)) round(s_bin$conf.int[1, "upper .95"], 2) else NA_real_,
+                                        p_bin           = if (!is.null(s_bin)) signif(s_bin$coefficients[1, "Pr(>|z|)"], 3) else NA_real_,
+                                        stringsAsFactors = FALSE
+                                )
+                        })
+                        bind_rows(sub_res)
+                })
+                bind_rows(cohort_res)
+        })
+        
+        final_df <- bind_rows(all_genes_res)
+        
+        if (nrow(final_df) > 0 && length(genes) > 1) {
+                final_df <- final_df %>%
+                        group_by(Cohort, Subgroup) %>%
+                        mutate(
+                                FDR_cont = signif(p.adjust(p_cont, method = "BH"), 3),
+                                FDR_bin  = signif(p.adjust(p_bin, method = "BH"), 3)
+                        ) %>%
+                        ungroup()
+        }
+        
+        return(final_df)
+}
