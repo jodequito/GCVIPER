@@ -46,7 +46,7 @@ Gastric cancer represents a highly heterogeneous malignancy. Molecular classific
 
 ## Datasets and Preprocessing
 
-We analyzed transcriptomic and clinical survival data from four independent gastric and gastroesophageal junction cancer cohorts ($N = 1,348$): TCGA (STAD $n = 420$, EAC $n = 79$) [@tcga2014; @Cancer2017], ACRG (GSE62254, $n = 300$) [@cristescu2015], Yonsei (GSE84433, $n = 357$) [@Cheong2018], and Singapore (GSE15459, $n = 192$) [@Ooi2009]. Cell-intrinsic regulator activity was evaluated in gastric cancer cell lines (GSE22138, $n = 52$) [@tan2011], and cross-cancer validation was performed in TCGA-BRCA ($N = 1,082$).
+We analyzed transcriptomic and clinical survival data from four independent gastric and gastroesophageal junction cancer cohorts ($N = 1,348$): TCGA (STAD $n = 420$, EAC $n = 79$) [@tcga2014; @Cancer2017], ACRG (GSE62254, $n = 300$) [@cristescu2015], Yonsei (GSE84433, $n = 357$) [@Cheong2018], and Singapore (GSE15459, $n = 192$) [@Ooi2009]. Cell-intrinsic regulator activity was evaluated in gastric cancer cell lines (GSE22138, $n = 52$) [@tan2011], and cross-cancer validation was performed in TCGA-BRCA ($N = 1,082$). Tumor-versus-normal comparisons were performed in four additional gastric cancer cohorts with matched or unmatched non-tumorous gastric mucosa: GSE13861 (tumor $n = 65$, normal $n = 19$), GSE26899 ($n = 93$ / $12$), GSE54129 ($n = 111$ / $21$), and GSE29998 ($n = 50$ / $49$). Tumors of these cohorts were assigned to TCGA and ACRG subtypes with `GC-classifier`; ZCCHC24 regulon activity (single-sample VIPER, TCGA regulon) and mRNA expression in each subtype were compared with normal mucosa using one-sided Wilcoxon rank-sum tests (subtype > normal) with Benjamini–Hochberg correction and Cliff's $\delta$ as effect size.
 
 ## Subtype classification
 
@@ -206,5 +206,20 @@ grid::grid.draw(paperPlots$fig7_BRCA)
 :::
 
 # Discussion
+
+- **ZCCHC24 as a subtype-restricted therapeutic target.** Compared with non-tumorous gastric mucosa, *ZCCHC24* regulon activity was consistently and strongly elevated in GS / EMT tumors across four independent tumor–normal cohorts (Cliff's $\delta = 0.81$–$1.00$ for GS and $0.53$–$1.00$ for EMT; FDR $< 0.01$), whereas CIN, MSI, and EBV tumors showed no significant enrichment over normal tissue and frequently fell below normal levels (@fig-figS1). mRNA expression largely reproduced this pattern (GS in GSE29998, $n = 4$: FDR $= 0.05$). *ZCCHC24* therefore represents a potential therapeutic target, but specifically within the GS / EMT subtype rather than in gastric cancer as a whole; this argues for molecular subtype stratification in any future targeting strategy.
+- Limitation: in one cohort (GSE54129) normal samples showed uniformly low *ZCCHC24* levels, resulting in elevation across most subtypes, possibly reflecting a batch or tissue-sampling effect; subgroup sizes for EBV and, in GSE29998, GS were small ($n \le 5$).
+
+# Supplementary Material
+
+::: {#fig-figS1}
+```{r}
+#| fig-width: 13
+#| fig-height: 9
+grid::grid.draw(paperPlots$figS1_ZCCHC24_normal)
+```
+
+**Supplementary Figure S1. ZCCHC24 is enriched over normal gastric mucosa only in GS / EMT tumors.** Tumors of four GEO cohorts (GSE13861, GSE26899, GSE54129, GSE29998) were classified by `GC-classifier` into TCGA (top, bottom) and ACRG (middle) subtypes and compared with non-tumorous gastric mucosa (grey). Top and middle: single-sample VIPER activity (NES, TCGA regulon) of *ZCCHC24*; bottom: *ZCCHC24* mRNA expression (log2). Asterisks denote one-sided Wilcoxon rank-sum tests (subtype > normal), Benjamini–Hochberg-adjusted: \* FDR < 0.05, \*\* < 0.01, \*\*\* < 0.001; ns, not significant. Full statistics are provided in Supplementary Table S1.
+:::
 
 # References
