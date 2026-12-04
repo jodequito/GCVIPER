@@ -1147,22 +1147,18 @@ fig_brca_final
 paperPlots$fig7_BRCA <- fig_brca_final
 saveRDS(paperPlots, FILES$paperPlots)
 
-#--------------Supplement Fig. S1: ZCCHC24 Tumor-Subtypen vs. Normalgewebe---------
-# ZCCHC24 Tumor (nach Subtyp) vs. Normalgewebe
-#   Datensätze aus scripts/053_Initiation_Analysis.R (Tumor + Normal)
-#   1) Tumoren -> GCclassifier (TCGA- und ACRG-System, wie in 01)
-#   2) VIPER-Aktivität (TCGA-Regulon) und mRNA von ZCCHC24
-#   3) Test je Subtyp vs. Normal: Wilcoxon einseitig (Subtyp > Normal), BH, Cliff's delta
-# ==============================================================================
-suppressPackageStartupMessages(library(GCclassifier))
 
-# Hilfsfunktionen aus 01 übernehmen (recode_acrg, classify_gc)
-local({
-        ex <- parse("paper/01_Data_Engineering.R")
-        keep <- Filter(function(e) is.call(e) && identical(e[[1]], as.name("<-")) &&
-                               is.name(e[[2]]) && as.character(e[[2]]) %in% c("recode_acrg", "classify_gc"), ex)
-        for (e in keep) eval(e, envir = globalenv())
-})
+#--------------Supplement Fig. S1 / Table S1: ZCCHC24 Tumor-Subtypen vs. Normalgewebe-----
+#   Tumor-Normal-Kohorten (aus scripts/053_Initiation_Analysis.R)
+#   1) Tumoren -> GCclassifier (TCGA- und ACRG-System, Regeln wie in 01)
+#      Shanxi (GSE29272, HG-U133A): 17 % (ACRG) bzw. 21 % (TCGA) der Classifier-Gene
+#      fehlen auf dem Array (> 10 %-Grenze von classifyGC). Fehlende Gene werden wie in
+#      classifyGC (impute.knn bei komplett fehlenden Zeilen) mit dem Proben-Mittelwert
+#      aufgefüllt -> Subtypen für Shanxi mit Vorbehalt.
+#   2) ZCCHC24: VIPER-Aktivität (TCGA-Regulon) und mRNA
+#   3) Subtyp vs. Normal: Wilcoxon einseitig (Subtyp > Normal), BH-FDR;
+#      Effekt: ΔNES (VIPER) bzw. log2FC (mRNA) = Mittelwert Subtyp − Mittelwert Normal
+suppressPackageStartupMessages(library(GCclassifier))
 
 init_files <- c(
         Shanxi     = "GSE29272_23052026_dset.rds",
@@ -1170,48 +1166,58 @@ init_files <- c(
         KoreaG     = "GSE26899_10052026_dset.rds",
         Ruijin     = "GSE54129_09052026_dset.rds",
         Singapore2 = "GSE29998_17042026_dset.rds")
+init_geo <- c(Shanxi = "GSE29272", Yonsei2 = "GSE13861", KoreaG = "GSE26899",
+              Ruijin = "GSE54129", Singapore2 = "GSE29998")
+
+# Fehlende Classifier-Gene mit Proben-Mittelwert auffüllen (entspricht impute.knn für leere Zeilen)
+gc_required <- unique(unlist(lapply(c("gc.acrg.emt", "gc.tcga"), function(m)
+        get(m, envir = asNamespace("GCclassifier"))$required.gene)))
+fill_missing_genes <- function(x) {
+        miss <- setdiff(gc_required, rownames(x))
+        if (!length(miss)) return(x)
+        rbind(x, matrix(colMeans(x, na.rm = TRUE), nrow = length(miss), ncol = ncol(x),
+                        byrow = TRUE, dimnames = list(miss, colnames(x))))
+}
+
+gc_recode_acrg <- function(x) dplyr::recode(as.character(x), "MSS/EMT" = "EMT",
+                                            "MSS/TP53+" = "MSS/TP53pos", "MSS/TP53-" = "MSS/TP53neg")
 
 prep_init <- function(file) {
         d  <- readRDS(file.path(PATHS$raw, "initiation", file))
         st <- tolower(as.character(d$sample_type))
         st[st == "gc"] <- "tumor"
-        keep <- st %in% c("tumor", "normal")              # GIST ausschließen
+        keep <- st %in% c("tumor", "normal")                  # GIST ausschließen
         d  <- d[, keep]
         d$sample_type <- st[keep]
         rownames(d)[rownames(d) == "C10orf56"] <- "ZCCHC24"   # altes Gensymbol
-        # GCclassifier nur auf den Tumoren, je System getrennt
-        # (bei > 10 % fehlenden Classifier-Genen bricht classifyGC ab -> Subtyp = NA)
         x <- exprs(d[, d$sample_type == "tumor"]); x[x < 0] <- 0
+        imputed <- mean(!gc_required %in% rownames(x))
+        if (imputed > 0.10) x <- fill_missing_genes(x)   # nur oberhalb der 10-%-Grenze (Shanxi)
+        resA <- classifyGC(x, method = "ACRG", idType = "SYMBOL", verbose = FALSE)
+        resT <- classifyGC(x, method = "TCGA", idType = "SYMBOL", verbose = FALSE)
         tcga_cols <- c("CIN", "EBV", "GS", "MSI")
+        P <- sapply(tcga_cols, function(k) as.numeric(sub("^<\\s*", "", resT[[k]])))
         d$subtypeTCGA <- d$subtypeACRG <- NA_character_
-        resA <- tryCatch(classifyGC(x, method = "ACRG", idType = "SYMBOL", verbose = FALSE),
-                         error = function(e) { message("  ", file, " ACRG: ", conditionMessage(e)); NULL })
-        resT <- tryCatch(classifyGC(x, method = "TCGA", idType = "SYMBOL", verbose = FALSE),
-                         error = function(e) { message("  ", file, " TCGA: ", conditionMessage(e)); NULL })
-        if (!is.null(resA)) d$subtypeACRG[d$sample_type == "tumor"] <- recode_acrg(resA$subtype)
-        if (!is.null(resT)) {
-                P <- sapply(tcga_cols, function(k) as.numeric(sub("^<\\s*", "", resT[[k]])))
-                d$subtypeTCGA[d$sample_type == "tumor"] <- tcga_cols[max.col(P, ties.method = "first")]
-        }
+        d$subtypeACRG[d$sample_type == "tumor"] <- gc_recode_acrg(resA$subtype)
+        d$subtypeTCGA[d$sample_type == "tumor"] <- tcga_cols[max.col(P, ties.method = "first")]
         d$GroupTCGA <- ifelse(d$sample_type == "normal", "Normal", d$subtypeTCGA)
         d$GroupACRG <- ifelse(d$sample_type == "normal", "Normal", d$subtypeACRG)
+        message(sprintf("  %-28s Tumor %3d, Normal %3d, fehlende Classifier-Gene %.0f%%",
+                        file, sum(d$sample_type == "tumor"), sum(d$sample_type == "normal"), 100 * imputed))
         d
 }
 init_list  <- lapply(init_files, prep_init)
 viper_init <- lapply(init_list, function(d) viper(d, regT, method = "scale", verbose = FALSE))
 
-# Test je Subtyp vs. Normal
+# Subtyp vs. Normal: Mittelwertdifferenz + Wilcoxon einseitig
 test_vs_normal <- function(values, group, levels) {
         bind_rows(lapply(setdiff(levels, "Normal"), function(lv) {
                 x <- values[group %in% lv];       x <- x[!is.na(x)]
                 y <- values[group %in% "Normal"]; y <- y[!is.na(y)]
                 if (length(x) < 3 || length(y) < 3) return(NULL)
-                w1 <- wilcox.test(x, y, alternative = "greater", exact = FALSE)
-                w2 <- wilcox.test(x, y, exact = FALSE)
                 data.frame(Group = lv, n = length(x), n_normal = length(y),
-                           median_diff  = median(x) - median(y),
-                           cliffs_delta = 2 * as.numeric(w2$statistic) / (length(x) * length(y)) - 1,
-                           p_greater    = w1$p.value)
+                           Delta = mean(x) - mean(y),
+                           p     = wilcox.test(x, y, alternative = "greater", exact = FALSE)$p.value)
         }))
 }
 
@@ -1221,41 +1227,43 @@ lv_acrg <- c("Normal", "EMT", "MSS/TP53neg", "MSS/TP53pos", "MSI")
 zc_results <- bind_rows(lapply(names(init_list), function(coh) {
         d <- init_list[[coh]]; v <- viper_init[[coh]]
         out <- list(
-                test_vs_normal(exprs(v)["ZCCHC24", ], d$GroupTCGA, lv_tcga) %>% mutate(System = "TCGA", Ebene = "VIPER"),
-                test_vs_normal(exprs(v)["ZCCHC24", ], d$GroupACRG, lv_acrg) %>% mutate(System = "ACRG", Ebene = "VIPER"))
+                test_vs_normal(exprs(v)["ZCCHC24", ], d$GroupTCGA, lv_tcga) %>% mutate(System = "TCGA", Level = "VIPER"),
+                test_vs_normal(exprs(v)["ZCCHC24", ], d$GroupACRG, lv_acrg) %>% mutate(System = "ACRG", Level = "VIPER"))
         if ("ZCCHC24" %in% rownames(d)) out <- c(out, list(
-                test_vs_normal(exprs(d)["ZCCHC24", ], d$GroupTCGA, lv_tcga) %>% mutate(System = "TCGA", Ebene = "mRNA"),
-                test_vs_normal(exprs(d)["ZCCHC24", ], d$GroupACRG, lv_acrg) %>% mutate(System = "ACRG", Ebene = "mRNA")))
-        bind_rows(out) %>% mutate(Cohort = coh)
+                test_vs_normal(exprs(d)["ZCCHC24", ], d$GroupTCGA, lv_tcga) %>% mutate(System = "TCGA", Level = "mRNA"),
+                test_vs_normal(exprs(d)["ZCCHC24", ], d$GroupACRG, lv_acrg) %>% mutate(System = "ACRG", Level = "mRNA")))
+        bind_rows(out) %>% mutate(Cohort = coh, GEO = init_geo[[coh]])
 })) %>%
-        group_by(Ebene, System) %>%
-        mutate(FDR = p.adjust(p_greater, "BH")) %>%
+        group_by(Level, System) %>%
+        mutate(FDR = p.adjust(p, "BH")) %>%
         ungroup() %>%
-        select(Cohort, Ebene, System, Group, n, n_normal, median_diff, cliffs_delta, p_greater, FDR)
+        mutate(Effect = ifelse(Level == "VIPER", "delta_NES", "log2FC")) %>%
+        select(Cohort, GEO, Level, System, Group, n, n_normal, Effect, Delta, p, FDR)
 
-# Violinplot im Stil von Fig. 4: Normal als Referenz, Sterne = FDR (Subtyp > Normal)
-plot_vs_normal <- function(values_list, group_list, levels, res, ebene, system,
+# Boxplot: Normal als Referenz, Sterne = FDR (Subtyp > Normal)
+plot_vs_normal <- function(values_list, group_list, levels, res, level, system,
                            ylab = "VIPER Activity (NES)", gene = "ZCCHC24") {
-        df <- bind_rows(lapply(names(values_list), function(coh) data.frame(
+        cohorts <- names(values_list)
+        labs_x  <- setNames(sprintf("%s (%s)", cohorts, init_geo[cohorts]), cohorts)
+        df <- bind_rows(lapply(cohorts, function(coh) data.frame(
                 Cohort = coh, Value = as.numeric(values_list[[coh]]), Group = group_list[[coh]]))) %>%
                 filter(Group %in% levels) %>%
-                mutate(Group  = factor(Group, levels = levels),
-                       Cohort = factor(Cohort, levels = names(values_list)))
+                mutate(Group = factor(Group, levels = levels), Cohort = factor(labs_x[Cohort], levels = labs_x))
         lab <- res %>%
-                filter(Ebene == ebene, System == system, Cohort %in% names(values_list)) %>%
+                filter(Level == level, System == system, Cohort %in% cohorts) %>%
                 mutate(stars  = case_when(FDR < 0.001 ~ "***", FDR < 0.01 ~ "**", FDR < 0.05 ~ "*", TRUE ~ "ns"),
                        Group  = factor(Group, levels = levels),
-                       Cohort = factor(Cohort, levels = names(values_list)))
+                       Cohort = factor(labs_x[Cohort], levels = labs_x))
         cols <- setNames(c("grey75", "#C0392B", "#2B5C8F", "#2E8B57", "#7D3C98"), levels)
         ggplot(df, aes(Group, Value, fill = Group)) +
-                geom_violin(trim = FALSE, alpha = 0.75, color = "black", linewidth = 0.35, scale = "width") +
-                geom_boxplot(width = 0.16, fill = "white", outlier.shape = NA, linewidth = 0.4) +
+                geom_boxplot(width = 0.65, outlier.shape = NA, color = "black", linewidth = 0.4, alpha = 0.85) +
+                geom_jitter(width = 0.15, size = 0.6, alpha = 0.45, color = "grey20") +
                 geom_text(data = lab, aes(x = Group, y = Inf, label = stars),
                           vjust = 1.3, size = 3.2, inherit.aes = FALSE) +
                 facet_wrap(~ Cohort, nrow = 1, scales = "free_y") +
                 scale_fill_manual(values = cols) +
                 scale_y_continuous(expand = expansion(mult = c(0.05, 0.15))) +
-                labs(title    = sprintf("%s: %s subtypes vs. normal gastric mucosa (%s)", gene, system, ebene),
+                labs(title    = sprintf("%s: %s subtypes vs. normal gastric mucosa (%s)", gene, system, level),
                      subtitle = "One-sided Wilcoxon test (subtype > normal), BH-FDR: * <0.05, ** <0.01, *** <0.001",
                      x = NULL, y = ylab) +
                 theme_classic(base_size = 10) +
@@ -1263,12 +1271,8 @@ plot_vs_normal <- function(values_list, group_list, levels, res, ebene, system,
                       legend.position  = "none",
                       axis.text.x      = element_text(angle = 35, hjust = 1, face = "bold", color = "black"),
                       strip.background = element_rect(fill = "grey95", color = "grey70"),
-                      strip.text       = element_text(face = "bold"))
+                      strip.text       = element_text(face = "bold", size = 8.5))
 }
-
-# Kohorten ohne Subtyp-Calls (Shanxi: zu viele fehlende Classifier-Gene) nicht plotten
-classified <- names(init_list)[sapply(init_list, function(d) any(!is.na(d$subtypeTCGA)))]
-init_list  <- init_list[classified]; viper_init <- viper_init[classified]
 
 vip_zc   <- lapply(viper_init, function(v) exprs(v)["ZCCHC24", ])
 grp_T    <- lapply(init_list, `[[`, "GroupTCGA")
@@ -1279,8 +1283,9 @@ mrna_zc  <- lapply(init_list[has_mrna], function(d) exprs(d)["ZCCHC24", ])
 p_zc_viper_T <- plot_vs_normal(vip_zc, grp_T, lv_tcga, zc_results, "VIPER", "TCGA")
 p_zc_viper_A <- plot_vs_normal(vip_zc, grp_A, lv_acrg, zc_results, "VIPER", "ACRG")
 p_zc_mrna_T  <- plot_vs_normal(mrna_zc, grp_T[has_mrna], lv_tcga, zc_results, "mRNA", "TCGA",
-                               ylab = "mRNA (log2)")
+                               ylab = "mRNA expression (log2)")
 fig_zc_normal <- p_zc_viper_T / p_zc_viper_A / p_zc_mrna_T
+
 paperPlots$figS1_ZCCHC24_normal <- fig_zc_normal
 write.csv(zc_results, file.path(PATHS$output, "TableS1_ZCCHC24_tumor_vs_normal.csv"), row.names = FALSE)
 saveRDS(paperPlots, FILES$paperPlots)
