@@ -1,0 +1,193 @@
+---
+title: "Paper Draft VIPERGC"
+number-sections: true
+author: "Johannes, Carlo"
+format:
+  html:
+    embed-resources: true
+    toc: true
+  docx: default
+execute:
+  echo: false
+  warning: false
+  message: false
+bibliography: references.bib
+---
+
+```{r}
+paperPlots <- readRDS("paperPlots.rds")
+library(flextable)
+library(patchwork)
+library(ggplot2)
+```
+
+# Abstract
+
+**Background:** Epithelial-mesenchymal transition (EMT) drives motility, invasion, and chemoresistance in gastric cancer. Although EMT characterizes the TCGA Genomically Stable (GS) and ACRG-EMT subtypes, the specific master regulators that maintain this state and determine patient survival remain largely unknown.
+
+**Methods:** We conducted a multi-cohort master regulator analysis using ARACNe and msVIPER across four independent patient datasets (*total* *N = 1,432*). Subtype-specific protein activity and Cox survival analyses were combined to rank functional driver candidates. We validated their cell-intrinsic activity using single-sample VIPER across 52 gastric cancer cell lines (Tan et al., 2011)
+
+**Results:** In contrast to proliferative subtypes, the GS subtype displayed suppressed cell cycle activity coupled with a dominant EMT program. We identified an EMT-driving master regulator checkpoint dominated by ZCCHC24 (xxx) and ZEB1 (xxx) that showed cell intrinsic activation on the cell line expression data. Inspired by recent in-vitro and in-vivo findings on the ZCCHC24–ZEB1 feedback loop in triple negative breast cancer (TNBC), we tested this hypothesis across a BRCA cohort (N = 1,082), confirming a matching regulatory activity pattern that was even stronger in the LumA lobular BRCA subtype (R = 0,83 across Top 112 MRs).
+
+Interestingly cross-classification mapping further showed that ZCCHC24–ZEB1 activity is even stronger the stem-like CGS-1 subtype according the Super-6 consensus classicifcation model and is highly correlated with YAP1-activity.
+
+**Conclusion:** The ZCCHC24–ZEB1 axis defines a functional regulatory checkpoint driving EMT and adverse clinical outcome in GS gastric cancer.
+
+# Introduction
+
+Gastric cancer.... classifications TCGA-\>ACRG-\>Super-6 Subtypes -\> understanding how phenotypes develop. EMT as driver for invasion, migration, metastasis. EMT/stem-Subtypes viper analysis for understanding molecular processes behind
+
+# Materials and Methods
+
+## Datasets and Preprocessing
+
+We analyzed transcriptomic and clinical survival data from four independent gastric and gastroesophageal junction cancer cohorts (*N* = 1,348): TCGA (STAD *n* = 420, EAC *n = 79*) [@tcga2014], [@Cancer2017], ACRG (GSE62254, *n* = 300) [@cristescu2015], Yonsei (GSE84433, *n* = 357)[@Cheong2018], and Singapore (GSE15459, *n* = 192)[@Ooi2009]. Cell-intrinsic regulator activity was evaluated in gastric cancer cell lines (GSE22138, *n* = 52)[@tan2011], and cross-cancer validation was performed in TCGA-BRCA (*n* = 1,082).
+
+## Subtype classification
+
+For the cross cohort comparison of the clinical data to the most established genomic classification systems we classified the data according to TCGA-, ACRG- and CGS (Super-6) classification using GC-classifier and CGS-120. [@li2024], [@jeong2023]
+
+## Regulatory Network Inference and Protein Activity (ARACNe & VIPER)
+
+Context-specific transcriptional networks (regulons) were reverse-engineered using ARACNe [@lachmann2016],[@califano2017]on the TCGA and ACRG Expression-Dataset. Functional protein activity was inferred using the `viper` R package [@alvarez2016]. Subtype-specific master regulators (MRs) enriched in EMT-associated subtypes (TCGA-GS, ACRG-EMT) were identified via multi-sample VIPER (msVIPER). For validation tests on cell lines and correlation analysis single sample viper was computed (method = "scale")
+
+## Survival-Associated Master Regulator Analysis and Integrated Target Score (ITS)
+
+To identify master regulators driving adverse clinical outcome, we generated a transcriptome-wide survival signature for each cohort by fitting Cox proportional hazards models to gene-level mRNA expression data (overall survival). The resulting gene-wise Cox Wald *z*-scores were then used as input signatures for multi-sample VIPER (msVIPER) to infer survival-associated MR activity (Normalized Enrichment Scores, $\text{NES}_{\text{survival}}$) against an empirical null model (`[1,000]` sample permutations).
+
+To integrate results across all four cohorts ($k = 4$), cohort-specific $\text{NES}_i$ values were aggregated separately for subtype enrichment and survival association using a sample-size-weighted integration score:
+
+$\text{NES}_{\text{integrated}} = \frac{\sum_{i=1}^{k} \text{NES}_i \cdot w_i}{\sum_{i=1}^{k} w_i}$
+
+where $w_i$ represents the weight of cohort $i$ (`[z. B. cohort sample size n_i / square root of n_i]`). Finally, to prioritize candidate drivers that are both consistently activated in EMT-associated subtypes and strongly linked to poor patient survival, we defined the **Integrated Target Score (ITS)** as the product of the integrated subtype and survival scores:
+
+$$
+\text{ITS} = \text{NES}_{\text{integrated, subtype}} \times \text{NES}_{\text{integrated, survival}}
+$$
+
+### Statistical Analysis
+
+Analyses were conducted in R (v`[4.6.1]`). Group comparisons were assessed using two-sided Mann–Whitney *U* tests with Cliff's delta ($\delta$) as non-parametric effect size, and correlations were evaluated via Pearson's *R*. *P*-values were adjusted using the Benjamini–Hochberg method (FDR \< 0.05).
+
+# Results
+
+## Cohort characteristics and cross-classification of molecular subtypes
+
+::: {#tbl-tab1}
+```{r}
+paperPlots$T01_Table1 |>
+  autofit()
+```
+
+Baseline clinical and molecular characteristics across the four gastric cancer cohorts.
+:::
+
+To evaluate concordance across molecular and histological classification systems, we performed pairwise cross-classification mapping using alluvial diagrams (@fig-fig1). Comparison between TCGA and ACRG revealed that while the vast majority of TCGA-GS tumors mapped directly to the ACRG-EMT subtype, ACRG-EMT additionally captured a substantial fraction of tumors classified as TCGA-CIN (@fig-fig1A). Similarly, mapping against the Super-6 consensus classification demonstrated a tight correspondence between TCGA-GS and the stem-like CGS1 subtype (@fig-fig1B), whereas ACRG-EMT was distributed across CGS1 and other consensus clusters (@fig-fig1C). Furthermore, comparison with conventional histopathology confirmed that diffuse-type tumors according to the Lauren classification were strongly enriched within the mesenchymal/stem-like subtypes (TCGA-GS, ACRG-EMT, and CGS1), whereas intestinal-type tumors predominantly corresponded to TCGA-CIN, MSS/TP53-mutated/wild-type, and CGS2–CGS5 subtypes (@fig-fig1D–F)."
+
+::: {#fig-fig1}
+```{r}
+#| fig-width: 10
+#| fig-height: 8
+
+grid::grid.draw(paperPlots$T02_Sankeys)
+```
+
+Cross-classification mapping of molecular and histological gastric cancer subtypes across all cohorts. Alluvial (Sankey) diagrams illustrate pairwise patient overlap between (A) TCGA and ACRG, (B) TCGA and Super-6 CGS, (C) ACRG and Super-6 CGS, as well as the relationship between histological Lauren subtypes and (D) TCGA, (E) ACRG, and (F) CGS molecular classifications.
+:::
+
+## Kaplan Meier Survival and Cox ratios of the EMT related subtypes
+
+To evaluate the clinical relevance of the molecular classifications, we analyzed overall survival across the pooled and individual cohorts (@fig-fig2). Kaplan–Meier analysis revealed significant prognostic stratification across all three classification schemes (p \< 0.0001, log-rank test), with patients in the mesenchymal or stem-like subtypes—TCGA-GS (@fig-fig2A), ACRG-EMT (@fig-fig2B), and CGS1 (@fig-fig2C)—exhibiting the shortest overall survival. Multivariable Cox proportional hazards regression (adjusted for age, sex, and AJCC stage) confirmed that all three EMT-related subtypes remained independently associated with inferior survival in the pooled cohort (@fig-fig2D). Notably, the CGS1 subtype demonstrated the strongest and most consistent independent adverse prognosis across individual datasets (pooled HR = 1.58, p \< 0.001), reaching individual significance in TCGA, ACRG, and Yonsei.
+
+::: {#fig-fig2}
+```{r}
+#| fig-width: 10
+#| fig-height: 8
+
+grid::grid.draw(paperPlots$T03_clinical_survival)
+```
+
+**Prognostic impact of EMT-related molecular subtypes across gastric cancer cohorts.** **(A–C)** Kaplan–Meier overall survival curves in the pooled patient cohort stratified by **(A)** TCGA, **(B)** ACRG, and **(C)** Super-6 CGS molecular classifications (*p* \< 0.0001 for all; log-rank test). **(D)** Forest plots displaying multivariable Cox proportional hazards regression results (adjusted for age, sex, and AJCC stage) comparing the TCGA-GS, ACRG-EMT and CGS-1 subtype against all remaining subtypes across individual datasets (TCGA, ACRG, Yonsei, Singapore) and the pooled cohort. Hazard ratios (HR) with 95% confidence intervals (CI) and *p*-values are indicated.
+:::
+
+### Integrative master regulator prioritization identifies a conserved transcriptional network linking the GS subtype and poor survival
+
+To systematically identify transcriptional regulators that simultaneously drive the genomically stable (GS) phenotype and confer adverse clinical outcome across independent datasets, we integrated subtype-specific (TCGA-GS vs. others) and multivariable survival-associated (Cox proportional hazards) msVIPER meta-analyses across all four gastric cancer cohorts (*N* = 1,269). Using a stringent consistency threshold (FDR \< 0.05 in at least three of four cohorts per dimension), regulators segregated into two concordant functional modules (@fig-fig3 A).
+
+Functional over-representation analysis of regulator-specific target genes (regulons) against MSigDB Hallmarks and gastric epithelial signatures revealed that these modules resolve into three distinct biological programs (@fig-fig3 B). First, the **Activated / Adverse** module—led by *ZCCHC24*, *ZFPM2*, *TSHZ3*, *BNC2*, and *ZEB1*—showed strong positive target enrichment in mesenchymal and stromal remodeling pathways, including epithelial–mesenchymal transition (EMT), myogenesis, angiogenesis, and TGF-β signaling. Second, the **Repressed / Favorable** module bifurcated into two complementary protective axes: a **proliferative sub-cluster** (*E2F2*, *E2F8*, *ZNF367*, *FOXM1*, *E2F7*, *UHRF1*, and *TAF5*) strongly driving cell-cycle progression (E2F targets, G2/M checkpoint, mitotic spindle, and MYC targets), and an **epithelial lineage sub-cluster** (*GRHL2*, *IRF6*, and *HNF1A*) positively regulating gastric epithelial differentiation (mature pit and isthmus cell programs) while actively repressing EMT targets. Together, these findings indicate that the aggressive GS phenotype is governed by coordinated activation of mesenchymal/stromal regulators alongside simultaneous loss of proliferative and gastric epithelial identity programs.
+
+::: {#fig-fig3}
+```{r}
+#| fig-width: 12.5
+#| fig-height: 7.5
+paperPlots$fig3_1
+```
+
+**Figure 3. Integrative prioritization and functional regulon characterization of gastric cancer master regulators.** **(A)** Two-dimensional quadrant plot integrating sample-size weighted Stouffer normalized enrichment scores (NES) from subtype-specific msVIPER analysis (TCGA-GS vs. others; x-axis) and multivariable Cox survival msVIPER analysis adjusted for age, sex, and AJCC stage (y-axis) across four cohorts (*N* = 1,269). Regulators meeting FDR \< 0.05 in at least three cohorts in both analyses are highlighted in red (Activated / Adverse) or blue (Repressed / Favorable); dot size reflects the absolute concordance meta-score ($|\text{NES}_{\text{GS}} \times \text{NES}_{\text{Survival}}|$). Top prioritized candidates per module are labeled. **(B)** Over-representation analysis (ORA) of activated (`tfmode > 0`, red) and repressed (`tfmode < 0`, blue) regulon target genes across curated MSigDB Hallmark pathways and human gastric epithelial cell-type signatures (`C8`). Circle size indicates statistical significance ($-\log_{10}(\text{FDR})$); small grey dots denote non-significant associations ($\text{FDR} \geq 0.05$).
+:::
+
+### ZCCHC24 and ZEB1 activation is conserved in diffuse-type (G-DIF) and CGS1 cell lines
+
+To validate the biological relevance of our prioritized candidates, we focused on four representative regulators spanning the core functional axes identified in the meta-analysis: the mesenchymal/EMT drivers *ZCCHC24* and *ZEB1*, the epithelial stabilizer *GRHL2*, and the proliferation regulator *FOXM1*. In bulk gastric tumors, VIPER-inferred activity confirmed marked activation of *ZCCHC24* and *ZEB1* alongside strong repression of *GRHL2* and *FOXM1* in the GS subtype compared to CIN, MSI, and EBV tumors, with the CGS1 cluster recapitulating this distinct regulatory profile (@fig-fig4 A).
+
+Because bulk transcriptomes of GS tumors are heavily confounded by stromal infiltration, we next evaluated pure epithelial cancer cell line models (CCLE) to distinguish tumor-cell-intrinsic regulation from microenvironmental signals. Notably, diffuse-type (G-DIF) and CGS1 cell lines faithfully preserved the subtype-specific activation of *ZCCHC24* and *ZEB1* as well as the repression of *GRHL2* (@fig-fig4 B), confirming that this core mesenchymal–epithelial regulatory program is intrinsic to malignant epithelial cells rather than a mere artifact of stromal abundance. In contrast, *FOXM1* showed no subtype-dependent depletion *in vitro* (@fig-fig4 B), likely reflecting strong selective pressure during cell line establishment and serial passaging that favors continuously proliferating clones and masks the *in vivo* quiescence characteristic of GS tumors.
+
+Furthermore, network-based activity inference captured established mechanistic relationships within the GS subtype that were largely obscured at the transcript level. While mRNA expression showed only weak inverse trends between *GRHL2* and the mesenchymal regulators, VIPER activity revealed a pronounced mutually exclusive antagonism between *GRHL2* and both *ZCCHC24* (@fig-fig4 C) and *ZEB1* (@fig-fig4 D), underscoring the functional integration of *ZCCHC24* within the *ZEB1*–*GRHL2* epithelial–mesenchymal regulatory switch that has been described based on in-vitro and in-vito experiments [@cieply2013].
+
+::: {#fig-fig4}
+```{r}
+#| fig-width: 12
+#| fig-height: 9
+grid::grid.draw(paperPlots$fig4a)
+```
+
+**Subtype-specific regulator activity and mutual antagonism of prioritized master regulators in gastric cancer.** **(A)** VIPER-inferred protein activity (normalized enrichment score, NES) of *ZCCHC24*, *ZEB1*, *GRHL2*, and *FOXM1* across molecular subtypes (GS, CIN, MSI, EBV) and the CGS1 cluster in bulk tumors, showing Cliff's delta ($\delta$) effect sizes relative to non-GS/non-CGS1 samples. **(B)** Corresponding regulator activity profiles across gastric cancer cell lines stratified by diffuse (G-DIF), intestinal (G-INT), and CGS1 subtypes. **(C, D)** Correlation between *GRHL2* and either *ZCCHC24* **(C)** or *ZEB1* **(D)** within GS tumors ($n = 74$) comparing mRNA expression levels (left) against VIPER-inferred regulator activities (right). Pearson correlation coefficients ($R$) and $p$-values are indicated.
+:::
+
+### ZCCHC24 regulon activity stratifies survival within non-GS subtypes and exhibits a ceiling effect in GS tumors
+
+To evaluate the prognostic relevance of *ZCCHC24* activity across molecular contexts, we performed Kaplan–Meier survival analyses using subtype-specific median splits (`High` vs. `Low`) in the pooled patient cohort (`N = 1,269`). Elevated *ZCCHC24* regulon activity was strongly associated with reduced overall survival across the entire cohort (`p < 0.0001`; **Figure 5A**). Subgroup-stratified survival analysis demonstrated that *ZCCHC24* retained significant discriminatory power within both the `CIN` (`p = 0.00098`) and `MSI` (`p = 0.0047`) subtypes, identifying high-risk patient subsets with markedly inferior outcomes. In contrast, within `GS` tumors, *ZCCHC24* activity did not further separate survival curves (`p = 0.33`), consistent with a biological ceiling effect caused by uniformly elevated mesenchymal regulon activation in this subtype (**Figure 5A**).
+
+Multivariable Cox proportional hazards regression adjusted for age, sex, and AJCC stage confirmed that median-dichotomized *ZCCHC24* activity remained an independent predictor of poor survival overall and within `CIN` tumors, with a concordant risk trend in `MSI` (**Figure 5B**). Notably, while the proliferation regulator *FOXM1* was prognostic in the unstratified cohort, it lost significance across all individual molecular subtypes, indicating that its overall association was confounded by subtype composition. Conversely, core regulators of the EMT switch—specifically *ZCCHC24*, *ZEB1*, and the epithelial repressor *GRHL2*—retained significant prognostic associations within `CIN` and/or `MSI` tumors, while remaining uniformly non-prognostic in `GS` (**Figure 5B**). Together, these findings suggest that *ZCCHC24* drives mesenchymal transition and adverse clinical outcome even within nominally non-mesenchymal (`CIN` and `MSI`) gastric tumors.
+
+::: {fig-fig5}
+```{r}
+#| fig-width: 12
+#| fig-height: 9
+grid::grid.draw(paperPlots$fig5)
+```
+
+**Figure 5. Subgroup-dependent prognostic value of ZCCHC24 and candidate master regulators.** **(A)** Kaplan–Meier overall survival curves stratified by within-subgroup median *ZCCHC24* VIPER regulon activity (`High` vs. `Low`) across the pooled cohort (`Overall`) and within `CIN`, `MSI`, and `GS` molecular subtypes. Log-rank *p*-values are indicated. **(B)** Dot plot summarizing multivariable Cox proportional hazards regression for median-dichotomized VIPER activity (`High` vs. `Low` within each subgroup) of *ZCCHC24*, *ZEB1*, *GRHL2*, and *FOXM1* across all patients (`Overall`) and individual TCGA subtypes, adjusted for age, sex, and AJCC stage. Circle color represents $\log_2(\text{HR})$, circle size indicates $-\log_{10}(p)$, and black outlines denote statistical significance ($p < 0.05$).
+:::
+
+### ZCCHC24 acts synergistically with mesenchymal and cell-cycle regulators to repress CDH1 and drive EMT
+
+- **Combinatorial synergy across functional modules:** Network-based synergy analysis (`msviperSynergy`) in `TCGA-GS` tumors revealed that *ZCCHC24* operates cooperatively with established mesenchymal drivers like *ZEB1*, TGF-$\beta$- Regulator *SMAD9* and with repressed epithelial regulator *GRHL2*, and cell-cycle repressors (*E2F2*, *E2F7*) to amplify the `GS` transcriptional signature (**Figure 6A**).
+- **Convergence on epithelial repression (*CDH1*) and mesenchymal induction:** Interrogation of ARACNe regulon interactions on the Tan 2014 EMT [@tan2014] benchmark signature demonstrated that *ZCCHC24* and *ZEB1* jointly induce core mesenchymal effectors while opposing the epithelial guardian *GRHL2* (**Figure 6B**).
+- **Dual-hit silencing of E-cadherin (*CDH1*):** Crucially, *ZCCHC24* directly represses *CDH1* (`active repression`), whereas loss of *GRHL2* removes its transcriptional activation (`loss of activation`), resulting in pronounced *CDH1* downregulation. (**Figure 6B**).
+
+::: {fig-fig6}
+```{r}
+#| fig-width: 12
+#| fig-height: 9
+grid::grid.draw(paperPlots$fig6)
+```
+
+**Figure 6. Combinatorial synergy and mechanistic target convergence of ZCCHC24 on the EMT program.** **(A)** Statistical synergy analysis (`msviperSynergy`) in `TCGA-GS` tumors showing pairwise partners of *ZCCHC24* with significant synergistic enrichment ($\text{FDR} < 0.05$). Bar length indicates $-\log_{10}(\text{Synergy FDR})$, text labels mark combinatorial normalized enrichment scores (NES). **(B)** Regulatory mode-of-action matrix across shared Tan epithelial (`Epi`) and mesenchymal (`Mes`) target genes regulated by *ZCCHC24*, *ZEB1*, *GRHL2*, and *E2F2* (left), paired with actual differential expression Z-scores in `TCGA-GS` tumors versus non-GS tumors (right). Tile colors integrate regulator activity direction in `GS` tumors with ARACNe interaction sign (`tfmode`), illustrating target induction/de-repression versus repression/loss of activation.
+:::
+
+### The gastric GS master regulator network is conserved in Luminal A breast cancer and tracks mammary stemness
+
+To test whether the transcriptional circuitry underlying the gastric `GS` subtype extends to other epithelial malignancies, we evaluated the top prioritized gastric master regulators in the `TCGA-BRCA` cohort (`N = 1,082`) using breast cancer-specific regulon inference (`msVIPER` and single-sample `VIPER`). Cross-cancer comparison of differential normalized enrichment scores (NES) revealed marked conservation of the `GS` regulator profile specifically in Luminal A breast tumors—both in invasive ductal (`Ductal LumA`) and invasive lobular (`Lobular LumA`) carcinomas—whereas `LumB`, `Her2`, and `Basal` subtypes displayed inverse enrichment patterns (**Figure 7A**). In particular, *ZCCHC24*, *ZEB1*, *BNC2*, and the hormone receptors *PGR* and *AR* were concordantly activated in `Gastric GS` and `BRCA LumA` tumors, accompanied by coordinated repression of cell-cycle regulators (*FOXM1*, *E2F2*, *E2F7*, *E2F8*).
+
+At the single-sample level within invasive ductal carcinomas, *ZCCHC24* regulon activity remained tightly correlated with *ZEB1* activity both within `LumA` ($R = 0.77$) and within `Basal` tumors ($R = 0.77$; **Figure 7B**). Notably, scoring individual tumors for the Lim et al. mammary stem cell signature (`LIM_MAMMARY_STEM_CELL_UP`) demonstrated that elevated *ZCCHC24* and *ZEB1* activity specifically marked the stem-like, mesenchymal-enriched tumor subset within both subtypes ($R = 0.84$ with *ZCCHC24* in `Basal` tumors; **Figure 7B**), supporting a conserved role of *ZCCHC24* in maintaining mesenchymal and stem-like transcriptional states across tumor entities. \::: {fig-fig7}
+
+::: {fig-fig7}
+```{r}
+#| fig-width: 12
+#| fig-height: 9
+grid::grid.draw(paperPlots$fig7_BRCA)
+```
+
+**Figure 7. Cross-cancer conservation of the gastric GS master regulator program and mammary stemness association in TCGA-BRCA.** **(A)** Side-by-side heatmap comparing meta-analysis `msVIPER` normalized enrichment scores (NES) in `Gastric GS` tumors (left) with differential `msVIPER` NES across PAM50 molecular subtypes in `TCGA-BRCA` invasive ductal (`Ductal`) and invasive lobular (`Lobular`) carcinomas (right) for top prioritized gastric master regulators. Asterisks denote $\text{FDR} < 0.05$. **(B)** Single-sample `VIPER` regulon activity correlation between *ZCCHC24* (y-axis) and *ZEB1* (x-axis) within `Ductal LumA` ($n = 342$) and `Ductal Basal` ($n = 140$) breast tumors. Points are colored by single-sample expression Z-scores of the Lim et al. mammary stem cell signature (`LIM_MAMMARY_STEM_CELL_UP`).
+:::

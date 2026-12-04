@@ -1,7 +1,19 @@
-data/
-results/
+data/*
+results/*
 others/
 .Rproj.user
 .Rhistory
 .RData
 .Ruserdata
+# Large binary data objects
+*.rds
+*.RDS
+*.RData
+*.Rdata
+.RDataTmp*
+*.Rhistory
+
+# Quarto/RMarkdown render artifacts (reproducible from .qmd)
+.quarto/
+*_files/
+*.html

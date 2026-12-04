@@ -25,11 +25,12 @@ clinPatEAC182 <- read.table("ESCA_N182_cBioPortal_data_clinical_patient.txt",
 allPatSTADEAC <- rbind(clinPatSTAD440, clinPatEAC182)
 allSampSTADEAC<- rbind(clinSampSTAD440, clinSampEAC182)
 
+library(readxl)
 #3) klinische Nature 2017 Supplement Daten
-clinTCGA_ESCC_EAC_STAD <- read_excel("Clinical_TCGA_ESCC_EAC_STAD.xlsx")
+clinTCGA_ESCC_EAC_STAD <- read_excel("data/TCGA/Clinical_TCGA_ESCC_EAC_STAD.xlsx")
 
 # 4) relevante Daten definieren
-clinFields <- read.table("mt_TCGA_RelMetafields.txt", header = TRUE)
+clinFields <- read.table("data/TCGA/mt_TCGA_RelMetafields.txt", header = TRUE)
 
 #5) Erzeugen der klinischen Gesamtliste
 
@@ -101,7 +102,8 @@ meta <- meta %>%
                               !any_of(c("GRADE", "AJCC", "AJCC_PATHOLOGIC_TUMOR_STAGE", "PATH_M_STAGE", "PATH_T_STAGE", "PATH_N_STAGE", "PATIENT_ID", "SAMPLE_ID")), 
                       ~ fct_infreq(as.factor(.x))))
 pData(dset)<- meta
-saveRDS(dset, file = "TCGA_DSET_CLEAN.rds")
+rownames(pData(dsetT)) <- gsub("\\-", ".", pData(dsetT)$SAMPLE_ID)
+saveRDS(dsetT, file = "data/TCGA/TCGA_DSET_CLEAN.rds")
 rm(list = ls()) # Speicher leeren
 #------------------------------Check Level mit wenigen Beobachtungen--------------------------
 small_levels <- meta %>%

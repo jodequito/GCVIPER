@@ -133,6 +133,7 @@ cox_multi <- function(data, vars, adjvars = NULL) {
 }
 #----------Function cox_adj iterates for each variable in vars adjusted by adjvars the 
 # cox regression summarizes the output in a dataframe
+
 cox_adj <- function(data, vars, adjvars = NULL) {
         
         # Wir loopen über jede einzelne Hauptvariable (v)
@@ -229,55 +230,68 @@ plot_forest2 <- function(df, filter_vars = unique(df$Rubrik), sort_by = "input")
 
 #-----------Kaplan Meier Plot for various groups------------------------
 plot_km <- function(data, zeit, status, group, 
-                    title = "Kaplan–Meier-Survival") {
+                    title = "Kaplan–Meier Survival") {
         
-        # Prüfen
         if (!all(c(zeit, status, group) %in% names(data))) {
                 stop("Eine der angegebenen Spalten existiert nicht im Dataframe.")
         }
         
-        # Interne Kopie mit Standardnamen
         df <- data[, c(zeit, status, group)]
         names(df) <- c("time", "status", "group")
-        
-        # NA entfernen
         df <- df[complete.cases(df), ]
         
-        # Zeit als numerisch
         df$time <- suppressWarnings(as.numeric(df$time))
-        
-        # Status 0/1
         dead_labels <- c("Dead", "dead", "DEAD", "1", 1, TRUE, "TRUE", "1:DECEASED")
         df$status_num <- as.numeric(df$status %in% dead_labels)
-        
-        # Group als Faktor
         df$group <- factor(df$group)
         
-        # KM-Modell (jetzt ganz sauber!)
+        n_groups <- length(levels(df$group))
+        
         fit <- survival::survfit(
                 survival::Surv(time, status_num) ~ group,
                 data = df
         )
         
-        # Farben
-        km_colors <- scales::hue_pal()(length(levels(df$group)))
+        # Generische Nature/NPG-inspirierte Palette für beliebig viele Gruppen
+        base_colors <- c("#2B5C8F", "#C0392B", "#2E8B57", "#7D3C98", 
+                         "#D97724", "#17A589", "#5D6D7E", "#B7950B")
         
-        # Plot
+        if (n_groups <= length(base_colors)) {
+                nat_colors <- base_colors[seq_len(n_groups)]
+        } else {
+                nat_colors <- grDevices::colorRampPalette(base_colors)(n_groups)
+        }
+        
+        # Legende innen bei <= 3 Gruppen, oben darüber bei >= 4 Gruppen (z.B. CGS1-6)
+        leg_pos <- if (n_groups <= 3) c(0.82, 0.88) else "top"
+        
         survminer::ggsurvplot(
                 fit,
-                data       = df,
-                pval       = TRUE,
-                #risk.table = TRUE,
-                #conf.int   = TRUE,
-                palette    = km_colors,
-                title      = title,
-                xlab       = zeit,
-                ylab       = "Survival Probability",
+                data         = df,
+                pval         = TRUE,
+                pval.size    = 3.5,
+                pval.coord   = c(0, 0.10),
+                size         = 0.85,
+                censor.size  = 2.5,
+                palette      = nat_colors,
+                title        = title,
+                xlab         = "Overall Survival (Months)",
+                ylab         = "Survival Probability",
                 legend.title = "",
-                legend.labs = levels(df$group),
-                ggtheme    = ggplot2::theme_minimal()
+                legend.labs  = levels(df$group),
+                legend       = leg_pos,
+                ggtheme      = ggplot2::theme_classic(base_size = 11) +
+                        ggplot2::theme(
+                                plot.title        = ggplot2::element_text(size = 11, face = "bold", hjust = 0),
+                                axis.title        = ggplot2::element_text(size = 10, color = "black"),
+                                axis.text         = ggplot2::element_text(size = 9, color = "black"),
+                                legend.background = ggplot2::element_blank(),
+                                legend.key.size   = ggplot2::unit(0.4, "cm"),
+                                legend.text       = ggplot2::element_text(size = 9)
+                        )
         )
 }
+
 
 
 
@@ -485,27 +499,7 @@ export_to_excel <- function(..., file_name = "temp_result.xlsx", suffix = NULL) 
 }
 
 ##########################Functions for 03 Geneset Analysis#######################
-#----------------Gene_Sets for Hallmark enrichment, gene_atlas = Gene Names------
-library(msigdbr)
-library(org.Hs.eg.db)
-m_df <- msigdbr(species = "Homo sapiens", collection = "H")
-gene_sets <- split(x = m_df$gene_symbol, f = m_df$gs_name) # for camera algorithm
-gene_atlas <- AnnotationDbi::select(org.Hs.eg.db, keys = keys(org.Hs.eg.db, "SYMBOL"), 
-                                    columns = "GENENAME", keytype = "SYMBOL")
 
-rm(m_df)
-library(tidyverse)
-gene_mapping <- enframe(gene_sets, name = "Hallmark", value = "SYMBOL") %>%
-        unnest(SYMBOL) %>%  # Macht aus der Liste pro Zeile einzelne Zeilen
-        group_by(SYMBOL) %>%
-        summarise(Hallmark_Pathways = paste(Hallmark, collapse = ", "), .groups = "drop")%>%
-        mutate(Hallmark_Pathways = stringr::str_remove_all(Hallmark_Pathways, "HALLMARK_"))
-detach("package:msigdbr", unload = TRUE)
-detach("package:org.Hs.eg.db", unload = TRUE)
-detach("package:AnnotationDbi", unload = TRUE)
-write_rds(gene_atlas, "Data/gene_atlas.rds")
-write_rds(gene_mapping, "Data/gene_mapping.rds")
-write_rds(gene_sets, "Data/gene_sets.rds")
 #-------------------------Limma Differential Analysis-----------------------------
 
 #-------------------------Limma Hallmark Analysis---------------------------------
@@ -880,29 +874,30 @@ plot_msviper_normalized_heatmap <- function(comp_table_norm, top_n = 50) {
 
 
 #--------------------Plot PCA---------------------------------------------------
-plot_cohort_mds <- function(dset, var_name, legend_pos = "topright") {
-        library(limma)
+plot_cohort_mds <- function(dset, var_name, title = "MDS Plot", legend_pos = "topright") {
+        groups <- as.factor(Biobase::pData(dset)[[var_name]])
+        coord  <- limma::plotMDS(Biobase::exprs(dset), gene.selection = "common", plot = FALSE)
         
-        # 1. Daten extrahieren
-        groups <- as.factor(pData(dset)[[var_name]])
-        c_name <- deparse(substitute(dset)) |> sub("dset", "", x = _)
+        limma::plotMDS(coord, col = as.numeric(groups), pch = 19, labels = NULL,
+                       xlim = extendrange(coord$x, f = 0.15), main = title)
         
-        # 2. Koordinaten berechnen (ohne zu plotten)
-        coord <- plotMDS(exprs(dset), gene.selection = "common", plot = FALSE)
-        
-        # 3. Plot mit 15% Puffer (f - 0.15) links und rechts zeichnen
-        plotMDS(
-                coord, 
-                col = as.numeric(groups), 
-                pch = 19, 
-                labels = NULL,
-                xlim = extendrange(coord$x, f = 0.15),
-                main = paste(c_name, "- MDS Plot")
-        )
-        
-        # 4. Flexible Legende
         legend(legend_pos, legend = levels(groups), col = 1:nlevels(groups), 
-               pch = 19, cex = 0.8, bty = "o", bg = "white")
+               pch = 19, cex = 0.8, bg = "white")
+}
+
+plot_cohort_pca <- function(dset, var_name, title = "PCA Plot", legend_pos = "topright", pc_x = 1, pc_y = 2) {
+        groups  <- as.factor(Biobase::pData(dset)[[var_name]])
+        pca     <- prcomp(t(Biobase::exprs(dset)), scale. = FALSE)
+        var_exp <- round(100 * summary(pca)$importance[2, ], 1)
+        
+        plot(pca$x[, pc_x], pca$x[, pc_y], col = as.numeric(groups), pch = 19,
+             xlim = extendrange(pca$x[, pc_x], f = 0.15),
+             xlab = paste0("PC", pc_x, " (", var_exp[pc_x], "%)"),
+             ylab = paste0("PC", pc_y, " (", var_exp[pc_y], "%)"),
+             main = title)
+        
+        legend(legend_pos, legend = levels(groups), col = 1:nlevels(groups), 
+               pch = 19, cex = 0.8, bg = "white")
 }
 
 
@@ -1205,13 +1200,288 @@ compare_msviper_results_complete <- function(msviper_list) {
 }
 
 
+#-------------------------------------------------------------------------------
+# Input: MsViper result, Output: Dataframe mit Ranking nach NES absteigend
+# Input: MsViper result, Output: Dataframe mit Ranking nach NES absteigend (inkl. Synergy)
+get_msviper_dataframe <- function(msviper_obj) {
+        # 1. Basisdaten extrahieren
+        df <- data.frame(
+                Gene    = names(msviper_obj$es$nes),
+                NES     = as.numeric(msviper_obj$es$nes),
+                P.Value = as.numeric(msviper_obj$es$p.value),
+                stringsAsFactors = FALSE
+        )
+        
+        # 2. Synergy-Vektor anhand der Gene matchen (falls im Objekt vorhanden)
+        if (!is.null(msviper_obj$es$synergy)) {
+                syn_vec <- msviper_obj$es$synergy
+                matched_idx <- match(df$Gene, names(syn_vec))
+                df$Synergy <- as.numeric(syn_vec[matched_idx])
+                df$Synergy.FDR <- p.adjust(df$Synergy, method = "fdr")
+        } else {
+                df$Synergy <- NA_real_
+                df$Synergy.FDR <- NA_real_
+        }
+        
+        # 3. FDR (False Discovery Rate) für die allgemeine Anreicherung berechnen
+        df$FDR <- p.adjust(df$P.Value, method = "fdr")
+        
+        # 4. Nach NES absteigend sortieren
+        df <- df[order(df$NES, decreasing = TRUE), ]
+        
+        # 5. Rang hinzufügen (1 = höchste Aktivität)
+        df$Rang <- 1:nrow(df)
+        
+        # 6. Zeilennamen sauber zurücksetzen & Spalten optimal anordnen
+        rownames(df) <- NULL
+        df <- df[, c("Gene", "NES", "FDR", "Synergy", "Synergy.FDR", "Rang")]
+        
+        return(df)
+}
+
+
+get_msviper_dataframe <- function(msviper_obj) {
+# 1. Daten extrahieren
+df <- data.frame(
+        Gene    = names(msviper_obj$es$nes),
+        NES     = as.numeric(msviper_obj$es$nes),
+        P.Value = as.numeric(msviper_obj$es$p.value),
+        stringsAsFactors = FALSE
+)
+
+# 2. FDR (False Discovery Rate) berechnen
+df$FDR <- p.adjust(df$P.Value, method = "fdr")
+
+# 3. Nach NES absteigend sortieren
+df <- df[order(df$NES, decreasing = TRUE), ]
+
+# 4. Rang hinzufügen (1 = höchste Aktivität)
+df$Rang <- 1:nrow(df)
+
+# 5. Spalten optimal anordnen
+df <- df[, c("Gene", "NES", "FDR", "Rang")]
+
+return(df)
+}
+
+#---------------------run_msviper_subtypes_parallel-----------------------------
+run_msviper_subtypes_parallel <- function(eset, 
+                                          subtype_col, 
+                                          tf_network, 
+                                          per = 100, 
+                                          target_subtype = NULL,
+                                          selected_subtypes = NULL,
+                                          min_samples = 10) {
+        
+        # 1. Aktuellen Zustand sichern
+        library(future)
+        old_plan <- plan()
+        
+        # 2. Beim Beenden der Funktion den alten Zustand wiederherstellen
+        on.exit(plan(old_plan))
+        
+        # 3. Callr-Turbo und Apply für parallele Verarbeitung aktivieren
+        library(future.callr)
+        library(future.apply)
+        plan(callr)
+        
+        sample_subtypes <- as.character(pData(eset)[[subtype_col]])
+        subtype_counts <- table(sample_subtypes)
+        valid_subtypes <- names(subtype_counts[subtype_counts >= min_samples])
+        
+        dropped_subtypes <- setdiff(names(subtype_counts), valid_subtypes)
+        if (length(dropped_subtypes) > 0) {
+                message("Folgende Subtypen wurden wegen zu geringer Probengröße (< ", min_samples, ") ausgeschlossen:")
+                for (ds in dropped_subtypes) {
+                        message("  - ", ds, " (n = ", subtype_counts[ds], ")")
+                }
+        }
+        
+        # MODIFIZIERT: Unterstützt jetzt einen Vektor für target_subtype
+        if (!is.null(target_subtype)) {
+                # Prüfen, welche der Ziel-Subtypen gültig sind
+                invalid_targets <- setdiff(target_subtype, valid_subtypes)
+                if (length(invalid_targets) > 0) {
+                        stop(paste("Folgende target_subtypes erfüllen nicht die Mindestgröße oder existieren nicht:", 
+                                   paste(invalid_targets, collapse = ", ")))
+                }
+                subtypes_to_process <- target_subtype
+        } else if (!is.null(selected_subtypes)) {
+                subtypes_to_process <- intersect(selected_subtypes, valid_subtypes)
+                if (length(subtypes_to_process) == 0) {
+                        stop("Keiner der übergebenen 'selected_subtypes' erfüllt die Mindestgröße von ", min_samples)
+                }
+        } else {
+                subtypes_to_process <- valid_subtypes
+        }
+        
+        # Der Ryzen rechnet nun alle Subtypen im Vektor parallel im Hintergrund
+        results <- future_lapply(subtypes_to_process, function(st) {
+                
+                others <- setdiff(valid_subtypes, st)
+                if (length(others) == 0) return(NULL)
+                
+                sig <- rowTtest(eset, subtype_col, st, others)
+                sig_vector <- (qnorm(sig$p.value / 2, lower.tail = FALSE) * sign(sig$statistic))[, 1]
+                
+                nm <- ttestNull(eset, subtype_col, st, others, per = per)
+                ms <- msviper(sig_vector, tf_network, nm)
+                
+                return(ms)
+        }, future.seed = TRUE) 
+        
+        names(results) <- subtypes_to_process
+        results <- results[!sapply(results, is.null)]
+        
+        return(results)
+}
 
 
 
 
+#--------Scan Genes by group. This function gets a viper/or dset list and calculates
+# cox hazard ratio by Cohort. Can be used for single expression set 
+# also with viper_list = list(dset)
+
+scan_genes_by_group <- function(viper_list, genes, split_col, 
+                                time_col = "OS_months", 
+                                status_col = "OS_Status",
+                                covariates = NULL, 
+                                method = c("median", "optimal"), 
+                                min_n = 15) {
+        method <- match.arg(method)
+        
+        all_genes_res <- lapply(genes, function(gene) {
+                
+                cohort_res <- lapply(names(viper_list), function(cohort_name) {
+                        eset <- viper_list[[cohort_name]]
+                        
+                        if (!gene %in% rownames(exprs(eset)) || !all(c(split_col, time_col, status_col) %in% names(pData(eset)))) {
+                                return(NULL)
+                        }
+                        
+                        subgroups <- sort(unique(na.omit(as.character(pData(eset)[[split_col]]))))
+                        
+                        sub_res <- lapply(subgroups, function(sg) {
+                                eset_sub <- eset[, !is.na(pData(eset)[[split_col]]) & as.character(pData(eset)[[split_col]]) == sg]
+                                if (ncol(eset_sub) < min_n) return(NULL)
+                                
+                                eset_sub <- tryCatch(
+                                        add_risk_group(eset_sub, gene = gene, method = method),
+                                        error = function(e) NULL
+                                )
+                                if (is.null(eset_sub)) return(NULL)
+                                
+                                df <- pData(eset_sub)
+                                score_col <- paste0(gene, "_score")
+                                group_col <- paste0(gene, "_group")
+                                
+                                valid_covs <- c()
+                                if (!is.null(covariates)) {
+                                        for (cov in covariates) {
+                                                if (cov %in% names(df)) {
+                                                        vals <- na.omit(df[[cov]])
+                                                        if (length(unique(vals)) >= 2 && length(vals) >= min_n) {
+                                                                valid_covs <- c(valid_covs, cov)
+                                                        }
+                                                }
+                                        }
+                                }
+                                
+                                needed_cols <- c(time_col, status_col, score_col, group_col, valid_covs)
+                                df_clean <- df[complete.cases(df[, needed_cols]), ]
+                                
+                                if (nrow(df_clean) < min_n || sum(df_clean[[status_col]] == 1) < 3) return(NULL)
+                                
+                                valid_covs <- valid_covs[sapply(valid_covs, function(c) length(unique(df_clean[[c]])) >= 2)]
+                                cov_string <- if (length(valid_covs) > 0) paste("+", paste(valid_covs, collapse = " + ")) else ""
+                                
+                                fml_cont <- as.formula(paste0("Surv(", time_col, ", ", status_col, ") ~ ", score_col, " ", cov_string))
+                                fit_cont <- tryCatch(coxph(fml_cont, data = df_clean), error = function(e) NULL)
+                                
+                                fit_bin <- NULL
+                                if (length(unique(df_clean[[group_col]])) >= 2) {
+                                        fml_bin <- as.formula(paste0("Surv(", time_col, ", ", status_col, ") ~ ", group_col, " ", cov_string))
+                                        fit_bin <- tryCatch(coxph(fml_bin, data = df_clean), error = function(e) NULL)
+                                }
+                                
+                                if (is.null(fit_cont)) return(NULL)
+                                s_cont <- summary(fit_cont)
+                                s_bin  <- if (!is.null(fit_bin)) summary(fit_bin) else NULL
+                                
+                                data.frame(
+                                        Gene            = gene,
+                                        Cohort          = cohort_name,
+                                        Subgroup        = sg,
+                                        Covariates_used = if (length(valid_covs) > 0) paste(valid_covs, collapse = ", ") else "None (univariate)",
+                                        N_total         = fit_cont$n,
+                                        N_events        = fit_cont$nevent,
+                                        HR_cont         = round(s_cont$conf.int[1, "exp(coef)"], 2),
+                                        CI_low_cont     = round(s_cont$conf.int[1, "lower .95"], 2),
+                                        CI_high_cont    = round(s_cont$conf.int[1, "upper .95"], 2),
+                                        p_cont          = signif(s_cont$coefficients[1, "Pr(>|z|)"], 3),
+                                        HR_bin          = if (!is.null(s_bin)) round(s_bin$conf.int[1, "exp(coef)"], 2) else NA_real_,
+                                        CI_low_bin      = if (!is.null(s_bin)) round(s_bin$conf.int[1, "lower .95"], 2) else NA_real_,
+                                        CI_high_bin     = if (!is.null(s_bin)) round(s_bin$conf.int[1, "upper .95"], 2) else NA_real_,
+                                        p_bin           = if (!is.null(s_bin)) signif(s_bin$coefficients[1, "Pr(>|z|)"], 3) else NA_real_,
+                                        stringsAsFactors = FALSE
+                                )
+                        })
+                        bind_rows(sub_res)
+                })
+                bind_rows(cohort_res)
+        })
+        
+        final_df <- bind_rows(all_genes_res)
+        
+        if (nrow(final_df) > 0 && length(genes) > 1) {
+                final_df <- final_df %>%
+                        group_by(Cohort, Subgroup) %>%
+                        mutate(
+                                FDR_cont = signif(p.adjust(p_cont, method = "BH"), 3),
+                                FDR_bin  = signif(p.adjust(p_bin, method = "BH"), 3)
+                        ) %>%
+                        ungroup()
+        }
+        
+        return(final_df)
+}
 
 
-
+plot_cox_dotplot <- function(res_df, 
+                             use_fdr = FALSE, 
+                             title = "Prognostic Impact across Subtypes") {
+        
+        df_plot <- res_df %>%
+                mutate(
+                        log2HR = log2(HR_cont),
+                        p_use  = if (use_fdr && "FDR_cont" %in% names(res_df)) FDR_cont else p_cont,
+                        neg_log10_p = -log10(pmax(p_use, 1e-10)),
+                        is_sig = p_use < 0.05
+                )
+        
+        ggplot(df_plot, aes(x = Subgroup, y = Gene)) +
+                # Alle Punkte (Füllung = log2HR, Größe = Signifikanz)
+                geom_point(aes(fill = log2HR, size = neg_log10_p), shape = 21, color = "grey75", stroke = 0.5) +
+                # Signifikante Treffer (p < 0.05) mit klarem schwarzen Rand hervorheben
+                geom_point(data = filter(df_plot, is_sig), aes(size = neg_log10_p), shape = 21, fill = NA, color = "black", stroke = 1.1) +
+                scale_fill_gradient2(
+                        low = "#2B5C8F", mid = "white", high = "#C0392B", midpoint = 0,
+                        name = "log2(HR)"
+                ) +
+                scale_size_continuous(
+                        range = c(2.5, 8.5),
+                        name = if (use_fdr) "-log10(FDR)" else "-log10(p)"
+                ) +
+                labs(title = title, x = "", y = "") +
+                theme_classic(base_size = 11) +
+                theme(
+                        plot.title  = element_text(size = 11, face = "bold", hjust = 0),
+                        axis.text.x = element_text(angle = 45, hjust = 1, color = "black", size = 10),
+                        axis.text.y = element_text(color = "black", face = "italic", size = 10),
+                        panel.grid.major = element_line(color = "grey92", linewidth = 0.4)
+                )
+}
 
 
 

@@ -1,4 +1,8 @@
 # Subtypen-Analyse
+# this script takes the msVIPER results as input and proceeds a meta analysis
+# for the different subtypes (CIN, MSI, EBV, GS) and survival analysis.
+
+
 # 1) Gene-stem data------------------------------------------
 library(Biobase)
 gene_atlas <- readRDS("Data/gene_atlas.rds")
@@ -6,12 +10,12 @@ gene_mapping <- readRDS("Data/gene_mapping.rds")
 gene_sets <- readRDS("Data/gene_sets.rds")
 
 #2)-------------------Load Data for subtype Analysis------------
-msVIPER_TCGA_TCGA <- readRDS("msViperResults/msVIPER_TCGA_TCGA.RDS")
-msVIPER_Yonsei2_TCGA <- readRDS("msViperResults/msVIPER_Yonsei2_TCGA.rds")
-msVIPER_Sing2_TCGA <- readRDS("msViperResults/msVIPER_Sing2_TCGA.RDS")
-msVIPER_ACRG_TCGA <- readRDS("msViperResults/msVIPER_ACRG_TCGA.RDS")
-msSurvival <- readRDS("msViperResults/msSurvival.RDS")
-
+msVIPER_TCGA_TCGA <- readRDS("results/msViperResults/msVIPER_TCGA_TCGA.RDS")
+msVIPER_Yonsei2_TCGA <- readRDS("results/msViperResults/msVIPER_Yonsei2_TCGA.rds")
+msVIPER_Sing2_TCGA <- readRDS("results/msViperResults/msVIPER_Sing2_TCGA.RDS")
+msVIPER_ACRG_TCGA <- readRDS("results/msViperResults/msVIPER_ACRG_TCGA.RDS")
+msSurvival <- readRDS("results/msViperResults/msSurvival.RDS")
+msSurvivalst <- readRDS("results/msViperResults/msSurvivalst.RDS")
 #3) Load Data for subtype Analysis
 
 msGS <- list(ACRG=msVIPER_ACRG_TCGA$GS, 
@@ -40,11 +44,14 @@ msEBV <- list(ACRG=msVIPER_ACRG_TCGA$EBV,
               Yonsei2=msVIPER_Yonsei2_TCGA$EBV
 )
 
-cohort_sizes <- c(ACRG = 300, TCGA = 499, Sing2 = 200, Yonsei2 = 433)
+cohort_sizes <- c(ACRG = 300, TCGA = 499, Sing2 = 192, Yonsei2 = 433)
 #---------------------------Survival-Analyse / Summary-------------------------
-msSummary_Surv <- combine_msviper_stouffer_final(msSurvival, 
-                                               cohort_sizes = cohort_sizes, 
-                                               min_cohorts = 3)
+# standard ist stratified survival analysis, but we can also use the unstratified 
+#survival analysis
+
+msSummary_Surv <- combine_msviper_stouffer_final(msSurvivalst, 
+                                                 cohort_sizes = cohort_sizes, 
+                                                 min_cohorts = 3)
 
 # ---------------------------GS-Analyse----------------------------------------
 msSummary_GS <- combine_msviper_stouffer_final(msGS, 
@@ -127,11 +134,11 @@ export_list <- list(
         top_MSI_Surv = top_MSI_Surv,
         top_EBV_Surv = top_EBV_Surv
 )
-saveRDS(export_list, file = "msViperResults/msViper_Analysis_Subtypes_TCGA.rds")
+saveRDS(export_list, file = "results/msViperResults/msViper_Analysis_Subtypes_TCGAst.rds")
 library(openxlsx)
 library(ggplot2)
 
-excel_path <- "msViperResults/msViper_Analysis_Subtypes_TCGA.xlsx"
+excel_path <- "results/msViperResults/msViper_Analysis_Subtypes_TCGAst.xlsx"
 write.xlsx(export_list, file = excel_path, overwrite = TRUE)
 # Plots exportieren
 plot_list <- list(
@@ -140,7 +147,7 @@ plot_list <- list(
         p_msi = p_msi,
         p_ebv = p_ebv
 )
-pdf("msViperResults/msViper_Analysis_Subtypes_TCGA_Plots.pdf", width = 8, height = 6)
+pdf("results/msViperResults/msViper_Analysis_Subtypes_TCGA_Plotsst.pdf", width = 8, height = 6)
 for (plot_name in names(plot_list)) {
         print(plot_list[[plot_name]])
 }

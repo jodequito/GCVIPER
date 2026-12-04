@@ -1,20 +1,27 @@
 #-------------This script performs Limma differential analysis including
 # Camera Hallmark enrichment analysis. generic methods in 00_generic_functions.R
 source("00_Generic_functions.R")
-#-----------------Start: Get some gene stem data--------------------------------
-# gene_sets = Hallmark enrichment, gene_atlas = Gene Names
+#----------------Gene_Sets for Hallmark enrichment, gene_atlas = Gene Names------
 library(msigdbr)
 library(org.Hs.eg.db)
 m_df <- msigdbr(species = "Homo sapiens", collection = "H")
-gene_sets <- split(x = m_df$gene_symbol, f = m_df$gs_name)
+gene_sets <- split(x = m_df$gene_symbol, f = m_df$gs_name) # for camera algorithm
 gene_atlas <- AnnotationDbi::select(org.Hs.eg.db, keys = keys(org.Hs.eg.db, "SYMBOL"), 
-                     columns = "GENENAME", keytype = "SYMBOL")
+                                    columns = "GENENAME", keytype = "SYMBOL")
 
 rm(m_df)
-pathway_mapping <- enframe(gene_sets, name = "Hallmark", value = "SYMBOL") %>%
+library(tidyverse)
+gene_mapping <- enframe(gene_sets, name = "Hallmark", value = "SYMBOL") %>%
         unnest(SYMBOL) %>%  # Macht aus der Liste pro Zeile einzelne Zeilen
         group_by(SYMBOL) %>%
-        summarise(Hallmark_Pathways = paste(Hallmark, collapse = ", "), .groups = "drop")
+        summarise(Hallmark_Pathways = paste(Hallmark, collapse = ", "), .groups = "drop")%>%
+        mutate(Hallmark_Pathways = stringr::str_remove_all(Hallmark_Pathways, "HALLMARK_"))
+detach("package:msigdbr", unload = TRUE)
+detach("package:org.Hs.eg.db", unload = TRUE)
+detach("package:AnnotationDbi", unload = TRUE)
+write_rds(gene_atlas, "Data/gene_atlas.rds")
+write_rds(gene_mapping, "Data/gene_mapping.rds")
+write_rds(gene_sets, "Data/gene_sets.rds")
 
 #-----------------Differential analysis and Hallmark enrichment-----------------
 # 1. Analysis for TCGA subtypes-------------------------------------------------

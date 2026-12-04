@@ -1,0 +1,16 @@
+---
+title: "Ideas_Drafts"
+author: "Johannes"
+format: html
+editor: visual
+---
+
+## Quarto
+
+1.  **The Cancer Genome Atlas (TCGA):** A multi-institutional international consortium cohort comprising 420 stomach adenocarcinoma (STAD) and 79 esophageal adenocarcinoma (EAC) primary tumor samples profiled via RNA-seq [@tcga2014], [@Cancer2017]
+
+2.  **Asian Cancer Research Group (ACRG, GSE62254):** Consists of 300 primary gastric tumor specimens collected at the Samsung Medical Center (Seoul, South Korea) and profiled on Affymetrix Human Genome U133 Plus 2.0 arrays. [@cristescu2015]
+
+3.  **Yonsei Cohort (GSE84433):** Comprises 357 fresh-frozen gastrectomy specimens obtained from patients treated at Yonsei University Severance Hospital (Seoul, South Korea) between 2000 and 2010, profiled using Illumina HumanHT-12 v3.0 BeadChips [@Cheong2018]
+
+4.  **Singapore Cohort (GSE15459):** Includes 192 primary gastric adenocarcinoma samples from the Singapore Gastric Cancer Consortium (recruited primarily at the National University Hospital and Singapore General Hospital, Singapore) and profiled on Affymetrix U133 Plus 2.0 arrays [@Ooi2009]

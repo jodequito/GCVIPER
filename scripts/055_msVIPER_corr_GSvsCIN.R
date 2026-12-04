@@ -81,4 +81,4 @@ cox_viper_results_list <- list(
 saveRDS(cox_viper_results_list, "msViperResults/cox_viper_TCGA.RDS")
 cor(cox_viper_results_list$CIN_only$signature[,1], cox_viper_results_list$Overall$signature[,1])
 cor(cox_viper_results_list$CIN_only$es$nes, cox_viper_results_list$Overall$es$nes)
-cox_viper_results_list$
+
