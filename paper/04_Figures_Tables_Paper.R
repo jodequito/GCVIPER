@@ -1,8 +1,18 @@
+# ==============================================================================
+# 04_Figures_Tables_Paper.R
+# Tabellen + Abbildungen (Fig 1-6). Input: exprData/, ARACNe/, VIPER/, msviper_big. Output: output/paperPlots.rds
+# ==============================================================================
+source("paper/00_Setup.R")
+source("paper/02_Functions_Paper.R")
+
+# Bestehende Plot-Sammlung laden (wird kapitelweise ergänzt und gespeichert)
+paperPlots <- if (file.exists(FILES$paperPlots)) readRDS(FILES$paperPlots) else list()
+
 #1-------------- Chapter 1: Cohorts presentation--------------
-dsetTall <- readRDS("paper/exprData/dsetTCGA_subtypes_N499.rds")
-dsetA <- readRDS("paper/exprData/dsetACRG_subtypes_N300.rds")
-dsetY <- readRDS("paper/exprData/dsetYonsei_subtypes_N357_GSE84433.rds")
-dsetS <- readRDS("paper/exprData/dsetSing_subtypes_N192_GSE15459.rds")
+dsetTall <- readRDS(FILES$TCGA)
+dsetA <- readRDS(FILES$ACRG)
+dsetY <- readRDS(FILES$Yonsei)
+dsetS <- readRDS(FILES$Singapore)
 library(Biobase)
 library(dplyr)
 
@@ -97,7 +107,7 @@ ft_grob <- gen_grob(T01_ft_table1, fit = "fixed", scaling = "full")
 library(ggplot2)
 # Mit ggsave in beliebiger Größe (hier z. B. 10 x 14 Zoll) speichern
 ggsave(
-        filename = "Paper/Table1_Patient_Characteristics.png",
+        filename = file.path(PATHS$output, "Table1_Patient_Characteristics.png"),
         plot     = ggplot() + annotation_custom(ft_grob) + theme_void(),
         width    = 10,
         height   = 14,
@@ -123,7 +133,7 @@ fig1 <- wrap_plots(s1, s2, s3, s4, s5, s6, ncol = 3, nrow = 2) +
 (s1 + s2 + s3) / (s4 + s5 + s6) +
         plot_annotation(tag_levels = "A")
 paperPlots$fig1_sankeys <- fig1
-save.RDS()
+saveRDS(paperPlots, FILES$paperPlots)
 #2-------------- Chapter 2: Subtype survival analysis---------
 # Generate KM plots for all three systems using your custom function
 km_tcga <- plot_km(
@@ -165,7 +175,7 @@ paperPlots$T03_clinical_survival <- t03_complete
 
 
 #3-------------- Chapter 3: msViper analysis------------------
-msVIPER_by_subtypeTCGA <- readRDS("C:/msVIPER_Big/msVIPER_by_subtypeTCGA.rds")
+msVIPER_by_subtypeTCGA <- readRDS(file.path(PATHS$msviper_big, "msVIPER_by_subtypeTCGA.rds"))
 msGS<-msVIPER_by_subtypeTCGA$GS
 subtypes <- c("GS", "CIN", "MSI", "EBV")
 cohort_sizes <- c(TCGA = 420, ACRG = 300, Yonsei = 357, Singapore = 192)
@@ -297,7 +307,7 @@ print(fig3_1)
 
 paperPlots$fig3_1 <- fig3_1
 #-------------------------------------------------------------------------------
-saveRDS(paperPlots, "paper/paperPlots.rds")
+saveRDS(paperPlots, FILES$paperPlots)
 
 
 # 4 VIPER Analysis--------------------------------------------------------------
@@ -418,7 +428,7 @@ fig5
 make_subgroup_km(viper_pooled_scaled, "EBV",  "ZCCHC24 – EBV")
 
 paperPlots$fig5 <- fig5
-saveRDS(paperPlots, "paper/paperPlots.rds")
+saveRDS(paperPlots, FILES$paperPlots)
 
 
 #--------------Fig 6. Synergy Partners of ZCCHC24-------------------------------

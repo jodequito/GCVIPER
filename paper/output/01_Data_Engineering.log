@@ -1,0 +1,65 @@
+Warnmeldungen:
+1: Paket 'forcats' wurde unter R Version 4.6.2 erstellt 
+2: Paket 'readxl' wurde unter R Version 4.6.2 erstellt 
+
+========================================
+GCclassifier version 0.1.1
+Github page: https://github.com/Ronlee12355/GCclassifier
+Report bugs: https://github.com/Ronlee12355/GCclassifier/issues
+
+For academic usage, please run: citation('GCclassifier')
+
+This message can be suppressed by:
+  suppressPackageStartupMessages(library(GCclassifier))
+========================================
+
+1. TCGA
+2. ACRG
+3. Singapore
+4. Yonsei
+5. GCclassifier
+Transforming the input gene expression profiles into dataframe format.
+Transforming the input gene expression profiles into dataframe format.
+Transforming the input gene expression profiles into dataframe format.
+Transforming the input gene expression profiles into dataframe format.
+Transforming the input gene expression profiles into dataframe format.
+Transforming the input gene expression profiles into dataframe format.
+Transforming the input gene expression profiles into dataframe format.
+Transforming the input gene expression profiles into dataframe format.
+6. CGS
+  CGS CGS_TCGA.txt                 fehlende Matches: 0
+  CGS CGS_ACRG.txt                 fehlende Matches: 0
+  CGS CGS_Sing.txt                 fehlende Matches: 0
+  CGS CGS_Yon.txt                  fehlende Matches: 0
+7. Harmonisierung
+8. QC
+      Variable       Level TCGA ACRG Yonsei Singapore
+1         AJCC           I   68   30     21        31
+2         AJCC          II  146   96    109        29
+3         AJCC         III  201   95    227        72
+4         AJCC          IV   46   77      0        60
+5         AJCC        <NA>   38    2      0         0
+6       Lauren     diffuse   83  134      0        75
+7       Lauren         eac   79    0      0         0
+8       Lauren  intestinal  161  146      0        99
+9       Lauren         nos  176    3      0         0
+10 subtypeACRG         EMT  161   46    119        73
+11 subtypeACRG         MSI   89   68     62        29
+12 subtypeACRG MSS/TP53neg  124  107     67        43
+13 subtypeACRG MSS/TP53pos  125   79    109        47
+14  subtypeCGS        CGS1   95   54     72        50
+15  subtypeCGS        CGS2   50   49     66        43
+16  subtypeCGS        CGS3  107   49     44        33
+17  subtypeCGS        CGS4  104   70     73        29
+18  subtypeCGS        CGS5   88   43     58        17
+19  subtypeCGS        CGS6   55   35     44        20
+20 subtypeTCGA         CIN  313  187    237       143
+21 subtypeTCGA         EBV   31   16     22         7
+22 subtypeTCGA          GS   74   50     54        32
+23 subtypeTCGA         MSI   81   47     44        10
+24      Lauren       mixed    0   17      0        18
+25      Lauren        <NA>    0    0    357         0
+9. Export nach paper/exprData
+  TCGA_N499_TF_network.rds     md5 2affa7113efd8c7f482789235f9a3a27
+  ACRG_N300_TF_network.rds     md5 e44df0e267b6d9b2cdf0da033acc08c0
+Fertig.

@@ -1,17 +1,24 @@
+# ==============================================================================
+# 03_msViper_Paper.R
+# msVIPER je Kohorte/Subtyp + Cox-msVIPER. Input: exprData/, ARACNe/ (aus 01). Output: VIPER/, msviper_big
+# ==============================================================================
+source("paper/00_Setup.R")
+source("paper/02_Functions_Paper.R")
+
 
 # This script performs msViper analysis
 #1 TCGA classification
 # load datasets
 #1-------------- Chapter 1: Cohorts presentation--------------
-dsetTall <- readRDS("paper/exprData/dsetTCGA_subtypes_N499.rds")
-dsetA <- readRDS("paper/exprData/dsetACRG_subtypes_N300.rds")
-dsetY <- readRDS("paper/exprData/dsetYonsei_subtypes_N357_GSE84433.rds")
-dsetS <- readRDS("paper/exprData/dsetSing_subtypes_N192_GSE15459.rds")
+dsetTall <- readRDS(FILES$TCGA)
+dsetA <- readRDS(FILES$ACRG)
+dsetY <- readRDS(FILES$Yonsei)
+dsetS <- readRDS(FILES$Singapore)
 library(Biobase)
 library(dplyr)
 # load regulon
-regT <- readRDS("paper/ARACNe/TCGA_N499_TF_network.rds")
-regA <- readRDS("paper/ARACNe/ACRG_N300_TF_network.rds")
+regT <- readRDS(FILES$regT)
+regA <- readRDS(FILES$regA)
 #1-1 generate common clinical data and table 1 and Sankey Plot------------------
 # exclude eacs from dsetT
 dsetT <- dsetTall[, dsetTall$Lauren != "eac"]
@@ -72,9 +79,9 @@ msVIPER_TCGA_subtypes <- list(
 # Ensure target directory exists before saving
 #dir.create("paper/VIPER", recursive = TRUE, showWarnings = FALSE)
 # Save combined list as RDS file
-saveRDS(msVIPER_TCGA_subtypes, file = "C:/msVIPER_Big/msVIPER_TCGA_subtypes.rds")
+saveRDS(msVIPER_TCGA_subtypes, file = file.path(PATHS$msviper_big, "msVIPER_TCGA_subtypes.rds"))
 
-msVIPER_TCGA_subtypes <- readRDS("C:/msVIPER_Big/msVIPER_TCGA_subtypes.rds")
+msVIPER_TCGA_subtypes <- readRDS(file.path(PATHS$msviper_big, "msVIPER_TCGA_subtypes.rds"))
 rm(msVIPER_ACRG_TCGA, msVIPER_Singapore_TCGA, msVIPER_TCGA_TCGA, msVIPER_Yonsei_TCGA)
 rm(msVIPER_TCGA_subtypes)
 #1-3---Cox Signature------------------------------------------------------------
@@ -126,23 +133,23 @@ cox_viper_results <- lapply(names(dset_list), function(cohort) {
                 msviper   = ms_cox
         )
 })
-names(cox_viper_results_st) <- names(dset_list)
+names(cox_viper_results) <- names(dset_list)
 # Extract msVIPER objects into a flat list for downstream plotting
 cox_msviper_list <- lapply(cox_viper_results, `[[`, "msviper")
 
-saveRDS(cox_msviper_list, "paper/VIPER/cox_msviper.rds")
-cox_msviper_list <- readRDS("paper/VIPER/cox_msviper.rds")
+saveRDS(cox_msviper_list, file.path(PATHS$viper, "cox_msviper.rds"))
+cox_msviper_list <- readRDS(file.path(PATHS$viper, "cox_msviper.rds"))
 
 # 3. Meta-Analysis of Subtypes--------------------------------------------------
-msVIPER_TCGA_subtypes <- readRDS("C:/msVIPER_Big/msVIPER_TCGA_subtypes.rds")
-cox_msviper_list <- readRDS("paper/VIPER/cox_msviper.rds")
+msVIPER_TCGA_subtypes <- readRDS(file.path(PATHS$msviper_big, "msVIPER_TCGA_subtypes.rds"))
+cox_msviper_list <- readRDS(file.path(PATHS$viper, "cox_msviper.rds"))
 subtypes <- c("GS", "CIN", "MSI", "EBV")
 cohort_sizes <- c(TCGA = 420, ACRG = 300, Yonsei = 357, Singapore = 192)
 
 msVIPER_by_subtypeTCGA <- setNames(lapply(subtypes, function(st) {
         Filter(Negate(is.null), lapply(msVIPER_TCGA_subtypes, `[[`, st))
 }), subtypes)
-saveRDS(msVIPER_by_subtypeTCGA, file = "C:/msVIPER_Big/msVIPER_by_subtypeTCGA.rds")
+saveRDS(msVIPER_by_subtypeTCGA, file = file.path(PATHS$msviper_big, "msVIPER_by_subtypeTCGA.rds"))
 
 
 

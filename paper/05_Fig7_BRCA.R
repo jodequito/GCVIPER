@@ -1,3 +1,10 @@
+# ==============================================================================
+# 05_Fig7_BRCA.R
+# Fig 7: Cross-Cancer-Vergleich TCGA-BRCA. Input: data/other_cohorts/BRCA, results/msViperResults. Output: paperPlots$fig7_BRCA
+# ==============================================================================
+source("paper/00_Setup.R")
+source("paper/02_Functions_Paper.R")
+
 # 1. Read the BRCA clinical metadata file
 
 library(Biobase)

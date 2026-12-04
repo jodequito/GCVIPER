@@ -22,7 +22,7 @@ csl: apa.csl
 ---
 
 ```{r}
-paperPlots <- readRDS("paperPlots.rds")
+paperPlots <- readRDS("../output/paperPlots.rds")
 library(flextable)
 library(patchwork)
 library(ggplot2)
